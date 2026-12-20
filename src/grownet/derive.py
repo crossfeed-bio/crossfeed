@@ -25,10 +25,16 @@ import re
 from collections import Counter
 from statistics import mean, median
 
+from . import interaction, rates, spent
 from . import media as media_rules
-from . import rates
 from . import selection as selecting
-from .adapter import CULTURE_TECHNIQUES, UNREAD, culture_trace_replicates, replicates_for_experiment
+from .adapter import (
+    CULTURE_TECHNIQUES,
+    UNREAD,
+    culture_trace_replicates,
+    ratio_trace_replicates,
+    replicates_for_experiment,
+)
 from .growth import (
     SPIKE_FACTOR,
     GrowthCurve,
@@ -681,6 +687,16 @@ def monoculture_rates(client, exps, wanted=None, rate_method: str = None, window
     for exp in _batch_only(exps, False, skipped, method):
         members = _members(exp)
         if len(members) != 1:
+            continue
+        if spent.donor_phrase(exp):
+            # a recipient grown in a donor's cell-free supernatant is one strain in the vessel and is not
+            # that organism's monoculture: its rate and its plateau are the spent medium's, not the
+            # organism's own, and r_i and the capacity are read as the organism's (#358). Measured when
+            # this went in: the one such study, SMGDB00000024, gives no rate at all, since its curves are
+            # culture-level optical density, so nothing published moves
+            skipped.append((f"{members[0]} [{exp.get('name', '') or _exp_id(exp)}]",
+                            "grown in another organism's spent medium, so not a monoculture of its own: "
+                            "no growth rate and no carrying capacity from it"))
             continue
         name = members[0]
         node = _identity(identities, name)
@@ -1389,6 +1405,112 @@ def _pairwise(client, exp, monos, method, spike_factor, study_id, study_meta, re
                                target_capacity(co_reps, target, capacity_max_fall, spike_factor)))
 
 
+# The metrics a spent-medium comparison may use, which is Karoline's decision of 2026-12-20 in full: "only
+# for the area-under-the-curve or maximum metric, never for a growth rate or a carrying capacity". Both
+# sides may be a culture-level proxy, and a rate depends on the proxy's linearity where a ratio of the same
+# proxy does not.
+SPENT_METRICS = ("auc", "max")
+
+
+def _single_strain_replicates(client, exp, species: str, spike_factor: float, skipped: list) -> list:
+    """The replicates of a single-strain run, per-strain series where there are any and the whole culture's
+    trace otherwise (`ratio_trace_replicates`, which may read optical density for a ratio)."""
+    found, skips = replicates_for_experiment(client, exp, spike_factor)
+    if found:
+        skipped += skips
+        return found
+    found, skips = ratio_trace_replicates(client, exp, species)
+    skipped += skips
+    return found
+
+
+def _spent_medium(client, exp, design, controls, method, spike_factor, study_id, study_meta, records,
+                  skipped, identities=None, no_growth=None) -> None:
+    """The arc of one spent-medium run: the donor's effect on the recipient through what it left behind.
+
+    `design` is `spent.read`'s reading of the run and `controls` the recipient's own monocultures in the
+    plain medium on the same carbon source. One arc, from the donor to the recipient, with evidence
+    `spent_medium` and no partner abundance: the donor is not in the vessel, so there is nothing of it to
+    average over the window.
+    """
+    source, target = design.donor_strain, design.recipient
+    cond = exp.get("name", "")
+    label = f"{source} -> {target} [{cond}]"
+    in_spent = _single_strain_replicates(client, exp, target, spike_factor, skipped)
+    in_plain = [r for control in controls
+                for r in _single_strain_replicates(client, control, target, spike_factor, skipped)]
+    if not in_spent or not in_plain:
+        skipped.append((label, "no usable replicates in the spent medium" if not in_spent else
+                        "no usable replicates of the monoculture in the plain medium"))
+        return
+    side = interaction.spent_medium_strength(in_spent, in_plain, target, method=method,
+                                             spike_factor=spike_factor, **_no_growth_kwargs(no_growth))
+    skipped += side["skipped"]
+    if side["outcome"] == NO_GROWTH:
+        skipped.append((label, f"no growth ({method}) in the spent medium and none in the plain medium"))
+        return
+    if side["outcome"] == UNUSABLE:
+        skipped.append((label, side.get("reason") or "every replicate of a set was left out (see above)"))
+        return
+    c = {"mean": side["mean"], "sd": side["sd"], "se": side["se"], "outcome": side["outcome"],
+         "n_with": side["n_with"], "n_without": side["n_without"],
+         "with_log2": side["with_log2"], "without_log2": side["without_log2"],
+         "bound": side.get("bound"), "window": side.get("window"), "units": _units(in_spent, target),
+         "technique": techniques_of([*in_spent, *in_plain], target)}
+    quality, cautions = _replicate_flags(c["n_with"], c["n_without"])
+    cautions += stationary_cautions(side.get("stationary"), method, c["outcome"])
+    cautions += zero_start_cautions(side.get("zero_start"), c["outcome"])
+    cautions += culture_proxy_cautions([rep.curve(target) for rep in [*in_spent, *in_plain]])
+    mode = cultivation(exp)
+    if mode != BATCH:
+        (cautions if method in METRICS_FOR_CONTINUOUS_CULTURE else quality).append(
+            CONTINUOUS_CULTURE if method in METRICS_FOR_CONTINUOUS_CULTURE else NON_BATCH)
+    notes = _spike_notes(side["flagged"], target) + start_note(
+        in_spent, in_plain, target, "in the spent medium", "in the plain medium")
+    notes.append(f"the supernatant was collected {design.collection_time}"
+                 if design.collection_time != spent.UNRECORDED else
+                 "the study records no collection time for the supernatant")
+    records.append(_record(source, target, c, method, quality, cautions, notes, cond,
+                           interaction.SPENT_MEDIUM, [target],
+                           [_exp_id(exp), *(_exp_id(ctrl) for ctrl in controls)], study_id, study_meta,
+                           identities, mode, media_identity(exp)["label"], None, None))
+
+
+def spent_designs(exps, method: str, skipped: list) -> list:
+    """(experiment, design, controls) for every spent-medium run of a study that can give an arc.
+
+    A run whose donor cannot be placed, that is the recipient in its own supernatant, or that has no
+    control is reported here and yields nothing. Karoline put the self runs out of scope on 2026-12-20:
+    they "would measure intra-specific competition (diagonal of the interaction matrix)".
+    """
+    strains = spent.strains_of(exps)
+    designs = []
+    for exp in exps:
+        design, why = spent.read(exp, strains)
+        label = f"{exp.get('name', '') or _exp_id(exp)}"
+        if design is None:
+            if why:
+                skipped.append((label, why))
+            continue
+        if method not in SPENT_METRICS:
+            skipped.append((label, f"a spent-medium comparison is derived on {' or '.join(SPENT_METRICS)} "
+                                   f"and not on {method}: the curves may be a culture-level proxy"))
+            continue
+        if design.self_run:
+            skipped.append((f"{design.donor_strain} -> {design.recipient} [{label}]",
+                            "the organism grown in its own spent medium measures itself, which is the "
+                            "diagonal of the interaction matrix and not an arc"))
+            continue
+        controls = spent.plain_controls(design, exps)
+        if not controls:
+            skipped.append((f"{design.donor_strain} -> {design.recipient} [{label}]",
+                            f"no monoculture of {design.recipient} in the plain medium on "
+                            f"{design.carbon_source or 'this carbon source'} to compare with"))
+            continue
+        designs.append((exp, design, controls))
+    return designs
+
+
 def start_note(with_reps, without_reps, target: str, with_side: str, without_side: str) -> list:
     """The note saying what `target` was inoculated at on each side of a comparison, or that it could not be
     read. Reported, never matched on (Karoline, 2026-10-08, #172); the integrated form wrote it and the
@@ -1627,15 +1749,19 @@ def interactions_from_replicates(client, study: dict, exps: list, study_id: str 
                                  method: str = "auc", spike_factor: float = SPIKE_FACTOR,
                                  dropout: bool = True, include_non_batch: bool = False,
                                  no_growth_alpha: float = None, no_growth_factor: float = None, keep=None,
-                                 selection=None, capacity_max_fall: float = CAPACITY_MAX_FALL):
+                                 selection=None, capacity_max_fall: float = CAPACITY_MAX_FALL,
+                                 spent_medium: bool = True):
     """The specified comparison, run on a study: (records, skipped).
 
-    Two designs give edges. Each two-member co-culture is compared with the monoculture replicates of
+    Three designs give edges. Each two-member co-culture is compared with the monoculture replicates of
     its members under the same conditions (`grownet.interaction.interaction_strength`, evidence
     `biculture`). Each drop-out design (`dropout_designs`) compares the full community with the community
     without one member (`grownet.interaction.dropout_interaction_strengths`, evidence `dropout`), unless
     `dropout` is False. Drop-out arcs are included by default, labeled by evidence (Craig and Karoline,
-    register item 2).
+    register item 2). Each spent-medium run (`spent_designs`) compares the recipient grown in a donor's
+    cell-free supernatant with the same recipient's monoculture in the plain medium on the same carbon
+    source (evidence `spent_medium`), unless `spent_medium` is False; one arc per carbon source, and never
+    for a metric other than `SPENT_METRICS` (Karoline, 2026-12-20).
 
     Every edge carries its mean, sd, se and replicate counts, an effect from `classify`, `quality` flags
     that make it low quality, `cautions` that do not (two replicates on a side), `notes` (an excluded
@@ -1690,6 +1816,15 @@ def interactions_from_replicates(client, study: dict, exps: list, study_id: str 
                      no_growth, variants)
     elif any(len(_members(exp)) > 2 for exp in exps):
         skipped.append(("communities of more than two members", "drop-out designs switched off; no arcs derived"))
+    if spent_medium:
+        for exp, design, controls in spent_designs(exps, method, skipped):
+            if wanted is not None and not {_identity(identities, design.donor_strain)["id"],
+                                           _identity(identities, design.recipient)["id"]} <= wanted:
+                continue
+            _spent_medium(client, exp, design, controls, method, spike_factor, study_id, study_meta,
+                          records, skipped, identities, no_growth)
+    elif any(spent.donor_phrase(exp) for exp in exps):
+        skipped.append(("spent-medium experiments", "spent-medium designs switched off; no arcs derived"))
     return records, skipped
 
 

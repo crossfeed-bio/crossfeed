@@ -425,6 +425,38 @@ curves have 3 points and 144 spent-medium curves (48 experiments) have 2. An are
 on the window, so a comparison of these must run over a shared window, and the pairs whose window is too
 short for anything will drop out.
 
+**Spent-medium arcs** (2026-12-20, #358, for #354). A third design in the replicate comparison, on
+Karoline's decisions of 2026-12-20. The arc donor to recipient compares the recipient grown in the donor's
+cell-free supernatant with the same recipient's monoculture in the plain medium on the same carbon source
+("the control is organism grown in standard medium"), one arc per carbon source ("please pair on the sugar,
+so derive arcs specific for each medium"). The donor is not in the vessel, so the arc carries no
+`partner_abundance`: there is nothing of the donor to average over the window. For the same reason it is
+not a gLV coefficient, which multiplies the actor's abundance, and `matrix.cells` leaves it out while the
+file beside the grid says how many were left out. A recipient in its own supernatant gives no arc: Karoline
+placed that on the diagonal of the interaction matrix, which this feature does not derive. The control is
+matched on the recipient's own strain record and not on its species, since SMGDB00000024 holds four
+Bifidobacterium longum strains and matching by species gave each run four controls, which would have
+carried the differences between those strains into the ratio. A spent-medium run is also kept out of
+`monoculture_rates`: an organism in another organism's leftovers is not a monoculture of its own, so its
+rate and its plateau are not read as that organism's.
+
+**What it yields, derived live on 2026-12-20 over SMGDB00000024**: 148 arcs, from the 150 non-self runs
+(two have no control, see below). 138 are quantified, 8 abolished, 2 obligate, and 17 rest on a single
+replicate of the spent side, since the other replicates had an area of zero. Deriving everything mGrowthDB
+holds goes from 314 to 462 arcs and from 35 to 42 organisms. No existing arc changes except its corrected
+p-value, which every arc's does: the correction spans every comparison of the run, and there are now 148
+more.
+
+**What the numbers say, and the limit of this control.** Of the 138 quantified arcs, 113 are negative and
+the median is -2.13, a four-fold drop. That is the control Karoline chose working as stated: the standard
+medium holds its carbon source and the spent medium is the carbon-free base mixed with supernatant, so most
+of the comparison is the donor having eaten the sugar. The pattern by carbon source is the interesting
+part, and it is consistent with cross-feeding on human milk oligosaccharides: on lactose **none** of the 28
+arcs is positive (median -4.48), while 4 of 27 are positive on 2'-fucosyllactose, 2 of 27 on
+lacto-N-tetraose, 9 of 29 on lacto-N-neotetraose and 10 of 27 on 3'-sialyllactose (median -0.94). A
+no-supernatant carbon-free control would separate the depletion from the effect of what was left, and this
+study holds none.
+
 ## 9. Drop-out (leave-one-out) communities
 
 Deletion designs grow a community with one member removed and read the effect on the rest. They carry

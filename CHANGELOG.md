@@ -8,6 +8,15 @@ content.
 
 ### Added
 
+- **Interactions from spent-medium experiments** (#358). The replicate comparison now derives a third
+  design: the recipient grown in a donor's cell-free supernatant against the same recipient's monoculture
+  in the plain medium on the same carbon source, one arc per carbon source, with evidence `spent_medium`.
+  Such an arc is the effect of what the donor left behind, so it is not a gLV coefficient and is not in the
+  adjacency matrix, which says how many it leaves out. An organism grown in its own supernatant is the
+  diagonal of the interaction matrix and gives no arc. A new advanced setting leaves the whole design out.
+  Deriving everything mGrowthDB holds takes the network from 314 to 462 arcs and from 35 to 42 organisms,
+  all of the new arcs from SMGDB00000024.
+
 - **A culture-level optical density may be compared as a ratio** (#357), for the spent-medium comparison
   and nothing else: the rate and the carrying capacity still refuse it, because a rate depends on the
   proxy's linearity and a plateau is read where a proxy is least likely to be proportional to cell number.

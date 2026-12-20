@@ -345,6 +345,7 @@
             "biculture",
             "dropout",
             "steady_state",
+            "spent_medium",
             null
           ]
         },

@@ -82,6 +82,10 @@ NOTES = [
     ("Not drawn by default", "the quality flags strains_pooled, removed_member_detected and non_batch. The "
                              "comparison itself is in doubt, so such an edge is never read as an absence of "
                              "an interaction."),
+    ("Spent medium", "an arc with evidence spent medium compares the target grown in the source's "
+                     "cell-free supernatant with the target grown in the plain medium on the same carbon "
+                     "source. The source is absent from the vessel, so the arc is the effect of what it "
+                     "left behind; it is not a gLV coefficient and is not in the adjacency matrix."),
     ("Not an edge at all", "the outcomes no_growth, where nothing grew in either set, and a comparison whose "
                            "set was emptied by exclusions. Both are reported with a reason instead."),
     ("neutral", "a log2 mean of exactly zero: no direction, and always absent. There is no neutral edge in "

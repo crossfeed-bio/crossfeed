@@ -15,6 +15,29 @@ Rules for this file:
 
 ## Current state
 
+- 2026-12-20: **spent-medium arcs are derived** (#358, after #355 to #357, for #354). A third design in
+  `interactions_from_replicates`: `spent_designs` finds the runs and their controls, `_spent_medium` builds
+  one arc each, and `interaction.spent_medium_strength` is the comparison, the same log2 machinery on one
+  species in two media. Evidence `spent_medium`, no `partner_abundance` (the donor is not in the vessel),
+  out of `matrix.cells` (a cell multiplies the actor's abundance, which here is zero) with the count in the
+  file beside the grid, and out of `monoculture_rates` (a run in another organism's leftovers is not a
+  monoculture of its own). The setting is `spent_medium=True`; its checkbox is #360.
+  **Live over SMGDB00000024**: 148 arcs from the 150 non-self runs. 138 quantified, 8 abolished, 2
+  obligate, 17 on a single spent-side replicate (the others had an area of zero). The whole of mGrowthDB
+  goes from 314 to 462 arcs and 35 to 42 organisms; no existing arc moves except its corrected p-value,
+  which every arc's does because the correction spans 148 more comparisons.
+  **Read the numbers before quoting them.** 113 of the 138 are negative, median -2.13. With the control
+  Karoline chose, the standard medium holds its carbon source while the spent medium is carbon-free base
+  plus supernatant, so most of the comparison is the donor having eaten the sugar. By carbon source: none
+  of the 28 lactose arcs is positive (median -4.48), against 4 of 27 on 2'FL, 2 of 27 on LNT, 9 of 29 on
+  LNnT and 10 of 27 on 3'SL. A no-supernatant carbon-free control would separate depletion from what was
+  left behind; this study holds none. Said to Karoline on 2026-12-20, not acted on.
+  **Two gotchas for whoever is next.** A new parameter of `interactions_from_replicates` goes LAST: callers
+  pass positionally, and inserting one next to `dropout` sent a float into `selection` and failed a CLI
+  test. And the integrated form still reads a single-strain spent-medium run as a monoculture of that
+  organism; today it gets no curves from this study, since it never reads culture-level traces, so nothing
+  moves, and the guard is a sub-issue of #354 rather than a quiet change to a form the collaboration owns.
+
 - 2026-12-20: **culture-level optical density may be compared as a ratio** (#357, after #356, for #354).
   `adapter.RATIO_TECHNIQUES` adds "od" to the culture-level techniques and `ratio_trace_replicates` reads
   it; the rate path still asks for `CULTURE_TECHNIQUES` (counts only) and the capacity path still refuses

@@ -488,11 +488,17 @@ EDGE_ATTRIBUTES = {
              "systematic. A starting density is reported and never matched on: the two sides of a "
              "comparison are not meant to begin at the same density, so refusing a comparison for that "
              "would discard measurements rather than confounds",
-    "evidence": "biculture (monoculture against a two-member co-culture: a direct interaction) or dropout "
+    "evidence": "spent_medium (the target grown in the source's cell-free supernatant against the target "
+                "grown in the plain medium on the same carbon source: the source is not in the vessel, so "
+                "the arc is the effect of what it left behind, and it is not a gLV coefficient and not in "
+                "the adjacency matrix), biculture (monoculture against a two-member co-culture: a direct "
+                "interaction) or dropout "
                 "(a community against the same community without the source: direct or indirect) or steady_state (a "
                 "coefficient fitted to the chemostat steady states of sub-communities, under the steady-state "
                 "derivation: effective, so an effect needing a third organism is folded into the pairs)",
-    "community": "the members of the culture the arc comes from: the pair for a co-culture, the full "
+    "community": "the members of the culture the arc comes from: the recipient alone for a spent medium, "
+                 "since the organism whose supernatant it is was never in that vessel, the pair for a "
+                 "co-culture, the full "
                  "community for a drop-out arc",
     "condition": "the experiment the edge comes from; interactions are condition-specific",
     "cultivation_mode": "batch, chemostat, and so on, as mGrowthDB records it",
