@@ -150,6 +150,8 @@ def network_json(net: InteractionNetwork, name: str = "grownet") -> dict:
                 "vs_other_removals": edge.vs_other_removals,
                 # v5: the technique the target was measured by (#305)
                 "technique": edge.technique,
+                # v6: when the supernatant of a spent-medium arc was collected (#359)
+                "collection_time": edge.collection_time,
                 # the gLV coefficient and what is known about it, the fit it came out of, the monoculture
                 # stage behind it, the target's capacity, and the rule behind a censored arc's bound.
                 # Every one of these was in the file and in GraphML and not here, found by comparing the

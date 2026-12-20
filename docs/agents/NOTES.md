@@ -15,6 +15,29 @@ Rules for this file:
 
 ## Current state
 
+- 2026-12-20: **the format is `grownet.interaction_network/v6`** (#359, after #358). One new arc field,
+  `collection_time`, the spent-medium supernatant's collection time or `unrecorded`; null elsewhere, and
+  invalid on an arc without spent-medium evidence (`model.Edge.validate`; `schema.validate_document` routes
+  through it, so one check covers the document and the object, and a second copy there had no teeth).
+  Manifest, schema, help, Cytoscape column, GraphML key, the viewer's key list and its arc panel all
+  carry it, each enforced by a test or the gate.
+  **The older files now leave arcs out.** A reader validates `evidence` against its own list and reports a
+  value outside it as a PROBLEM, so one spent-medium arc would make the whole file invalid to an installed
+  copy and send it to derive All live. The value is in a field every published format declares, so the arc
+  itself goes: `publish_all.LEGACY_EVIDENCE` says what each format's readers know, `legacy_payload` filters,
+  the run log says how many per file, and `live_check` subtracts `left_out_for` before comparing the arc
+  counts (both read that one function, so they cannot disagree). Live on 2026-12-20: 462 arcs in the /v6
+  file, 314 in each of /v3, /v4 and /v5, which is what those copies are served today, so nothing installed
+  changes until it upgrades.
+  **A merged arc** carries a collection time only where every arc in it rests on a supernatant. What a
+  merged arc should say about evidence of several kinds is a question for the humans, now in METHOD_NOTES
+  and in #367.
+  **Where a format move lands**: `model.SCHEMA` and `PREVIOUS_SCHEMAS`, `schema/format_fields.json`
+  (`current` plus a new entry), the regenerated schema, `publish_all.LEGACY_META`, `READERS` and
+  `LEGACY_EVIDENCE` (an entry for the new current id, read after the NEXT move), README's format section,
+  the viewer's example, and the tests that pin the id by name (test_schema, test_publish_all,
+  test_format_v5). The suite names every one of them, so follow the failures.
+
 - 2026-12-20: **spent-medium arcs are derived** (#358, after #355 to #357, for #354). A third design in
   `interactions_from_replicates`: `spent_designs` finds the runs and their controls, `_spent_medium` builds
   one arc each, and `interaction.spent_medium_strength` is the comparison, the same log2 machinery on one

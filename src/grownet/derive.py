@@ -1253,7 +1253,8 @@ def bounded_strength(c: dict) -> tuple:
 
 def _record(source: str, target: str, c: dict, method: str, quality: list, cautions: list, notes: list,
             cond: str, evidence: str, community, experiments, study_id, study_meta, identities=None,
-            mode: str = BATCH, medium: str = "", partner: dict = None, capacity: dict = None) -> dict:
+            mode: str = BATCH, medium: str = "", partner: dict = None, capacity: dict = None,
+            collection_time: str | None = None) -> dict:
     """One edge record from a comparison `c` (mean, sd, se, n_with, n_without, outcome, with_log2,
     without_log2), the shape `records_to_network` reads.
 
@@ -1298,6 +1299,9 @@ def _record(source: str, target: str, c: dict, method: str, quality: list, cauti
         "metric_with": _absolute[0], "metric_without": _absolute[1],
         "metric_unit": metric_unit(method, *(c.get("units") or ("", ""))),
         "technique": c.get("technique", ""),
+        # when the supernatant was collected, on a spent-medium arc, and None on every other: there is no
+        # supernatant behind a co-culture or a drop-out to have collected (#359)
+        "collection_time": collection_time,
         # the interval both sides were measured over, which an area depends on (#213)
         "window": (None if not c.get("window") else round(c["window"][1] - c["window"][0], 6)),
         "window_unit": (c.get("units") or ("", ""))[1] if c.get("window") else "",
@@ -1467,13 +1471,13 @@ def _spent_medium(client, exp, design, controls, method, spike_factor, study_id,
             CONTINUOUS_CULTURE if method in METRICS_FOR_CONTINUOUS_CULTURE else NON_BATCH)
     notes = _spike_notes(side["flagged"], target) + start_note(
         in_spent, in_plain, target, "in the spent medium", "in the plain medium")
-    notes.append(f"the supernatant was collected {design.collection_time}"
-                 if design.collection_time != spent.UNRECORDED else
-                 "the study records no collection time for the supernatant")
     records.append(_record(source, target, c, method, quality, cautions, notes, cond,
                            interaction.SPENT_MEDIUM, [target],
                            [_exp_id(exp), *(_exp_id(ctrl) for ctrl in controls)], study_id, study_meta,
-                           identities, mode, media_identity(exp)["label"], None, None))
+                           identities, mode, media_identity(exp)["label"], None, None,
+                           # the collection time is a field of its own from v6, so it is not also a note:
+                           # one place for a reader to look, and one to keep right (#359)
+                           design.collection_time))
 
 
 def spent_designs(exps, method: str, skipped: list) -> list:
@@ -2003,6 +2007,15 @@ def _merged(arcs: list) -> dict:
             # first-seen order "qpcr; fc" and "fc; qpcr" were two categories to a filter (found in review)
             "technique": "; ".join(sorted({t for a in arcs
                                            for t in (a.get("technique") or "").split("; ") if t})),
+            # The collection time belongs to a supernatant, so a merged arc carries one only where every
+            # arc in it rests on a supernatant; mixed with a co-culture or a drop-out arc the merged arc is
+            # no longer a spent-medium arc, and a time on it would say a supernatant it does not rest on
+            # was collected then. Where they all do, every distinct time, as the techniques are (#359).
+            # How a merged arc should report evidence of several kinds at all is a question for the
+            # humans, since merging across evidence is Karoline's choice of 2026-09-27 and reporting the
+            # spent-medium arcs separately is her choice of 2026-12-20
+            "collection_time": ("; ".join(sorted({a.get("collection_time") for a in arcs}))
+                                if all(a.get("collection_time") for a in arcs) else None),
             **_merged_partner(arcs),
             "method": f"{arcs[0].get('method', '')}; merged: the median of {len(arcs)} arcs",
             "merged_arcs": len(arcs),

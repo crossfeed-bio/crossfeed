@@ -613,6 +613,13 @@ EDGE_ATTRIBUTES = {
                  "monocultures its rate comes from were measured differently; Merge parallel arcs merges "
                  "across techniques, and a merged arc names every technique of the arcs it merges. "
                  "\"unrecorded\" where mGrowthDB names none",
+    "collection_time": "when the supernatant a spent-medium arc rests on was taken off the organism that "
+                       "made it, as the study words it (\"stationary phase\", \"24 h\"), or "
+                       "\"unrecorded\" where the study says nothing, which is every study mGrowthDB holds "
+                       "today. How long the organism was left to grow changes what it leaves behind, so an "
+                       "arc derived from a supernatant collected in exponential phase and one from the "
+                       "same pair collected in stationary phase are not the same measurement. Empty on "
+                       "every other arc, which rests on no supernatant",
     "rate_stage_method": "how the monoculture stage was resampled for that number: a bootstrap of its "
                          "replicates where the stage is the median of one fit per replicate, or a "
                          "delete-one jackknife where it is one regression over all of their rows",
@@ -656,6 +663,10 @@ MERGED_ATTRIBUTES = (
      "every distinct value, joined by \"; \": a merge crosses conditions, media and techniques"),
     (("evidence",), "dropout when any merged arc is a drop-out arc, since the merged arc may then act through "
                     "a third species; otherwise the merged arcs' evidence"),
+    (("collection_time",), "every distinct collection time, joined by \"; \", where every merged arc rests "
+                           "on a supernatant; empty as soon as one of them does not, since the merged arc "
+                           "then rests on more than a supernatant and a time on it would name a collection "
+                           "behind only part of it"),
     (("method",), "the first arc's method, followed by \"merged: the median of N arcs\""),
     (("coefficient",), "the median of the merged arcs' coefficients when every one has a coefficient in one "
                        "unit; otherwise as the row below"),

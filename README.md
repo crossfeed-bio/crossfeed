@@ -320,7 +320,7 @@ When Cytoscape is not running, the command says so and names the port instead of
 ## The output format
 
 `derive` emits one JSON document: the neutral interaction network. Its `schema` field names the format,
-`grownet.interaction_network/v5`, after `/v4` in 0.5.0 and `/v3` in 0.3.0 and 0.4.0. It moved to `/v1` in 0.2.0 because `significance` changed
+`grownet.interaction_network/v6`, after `/v5` in 0.6.0, `/v4` in 0.5.0 and `/v3` in 0.3.0 and 0.4.0. It moved to `/v1` in 0.2.0 because `significance` changed
 meaning, from the corrected p-value to -log10 of it, and a reader that branches on the id would otherwise
 misread those numbers; it moved to `/v2` and then `/v3` because optional edge fields were added and an
 installed 0.2.0 builds its edges from every field a document carries, so it has to read the daily network
@@ -330,7 +330,11 @@ for five optional fields a reader could not otherwise get: on an arc, the unit o
 `metric_without`, the interval the metric was computed over and its unit, and a drop-out arc's difference
 from the other removals of its target; on a node, why its `taxon_id` is not its identity. It moved to `/v5`
 for one arc field, `technique`, how the target was measured, and one node field, `merged_nodes`, the
-strains a genus node stands for with Merge to genus. Files from 0.1.x
+strains a genus node stands for with Merge to genus. It moved to `/v6` for one arc field,
+`collection_time`, when the supernatant a spent-medium arc rests on was taken off the organism that made
+it, or `unrecorded` where the study says nothing: how long that organism grew first changes what it
+leaves behind, so two arcs from supernatants collected at different times are not the same measurement.
+Files from 0.1.x
 (`/v0`) and 0.2.x (`/v1`) are still valid, and `grownet validate` names the version it read. It is the contract downstream tools
 read, and it is pinned by a JSON Schema at
 [`schema/interaction_network.schema.json`](https://github.com/crossfeed-bio/crossfeed/blob/main/schema/interaction_network.schema.json). Its `meta` records
@@ -345,7 +349,7 @@ studies and each study's own median, and `without_a_rate`, the organisms that ha
 
 ```json
 {
-  "schema": "grownet.interaction_network/v5",
+  "schema": "grownet.interaction_network/v6",
   "meta": {"tool": "grownet", "tool_version": "0.1.0", "derived_on": "2026-09-27",
            "derived_at": "2026-09-27T14:15:53+02:00", "source_db": "mGrowthDB (live)",
            "settings": {"metric": "auc", "...": "..."}, "data": {"...": "..."}},

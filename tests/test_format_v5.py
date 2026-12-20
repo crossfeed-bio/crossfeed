@@ -1,4 +1,5 @@
-"""The arc's measurement technique, the field of grownet.interaction_network/v5 (#305).
+"""The arc's measurement technique, the field grownet.interaction_network/v5 added (#305). The format has
+moved on since, to /v6 (#359); the field and these claims about it are unchanged.
 
 Karoline, 2026-11-06: "Is the measurement technique recorded as an arc attribute? If not, please add."
 """
@@ -101,12 +102,12 @@ def test_a_merged_arc_names_every_technique_its_arcs_rest_on():
     assert (one["merged_arcs"], one["strength"], one["technique"], meta["merged"]) == (2, 2.0, "fc; qpcr", 1)
 
 
-def test_the_v5_field_reaches_the_file_graphml_and_validation():
+def test_the_v5_field_reaches_the_file_graphml_and_validation():   # noqa: D103 - named for its format
     net = records_to_network([{
         "source": "a", "target": "b", "source_name": "A", "target_name": "B", "effect": "facilitation",
         "strength": 1.0, "study_id": "S1", "technique": "fc"}])
     doc = net.to_dict()
-    assert doc["schema"] == SCHEMA == "grownet.interaction_network/v5"
+    assert doc["schema"] == SCHEMA        # the current format, whichever it now is
     assert doc["edges"][0]["technique"] == "fc"
     notes = []
     assert validate_document(doc, notes) == [] and not [n for n in notes if "declare" in n], notes

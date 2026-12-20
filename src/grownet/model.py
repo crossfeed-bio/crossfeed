@@ -43,10 +43,19 @@ from dataclasses import asdict, dataclass, field, fields
 # genus node stands for, and in the same release one value of `evidence`, `steady_state`, for the arcs of the
 # steady-state derivation, which a v4 reader's enum does not hold (found in a second review: this comment
 # said only the two fields). Nothing a v4 field means changes for the values it had.
-SCHEMA = "grownet.interaction_network/v5"
+# v6 (Karoline, 2026-12-20, on the spent-media feature: "OK for all your suggestions, including the field
+# that says unrecorded, so we can include this important info in the future"): one edge field,
+# `collection_time`, when the supernatant a spent-medium arc rests on was taken off the donor. Her own
+# experiments showed that the time of collection changes the result, and mGrowthDB has no field for it, so
+# an arc says "unrecorded" rather than saying nothing, and a study that records it can be read without
+# another format move. `evidence` gaining `spent_medium` in the same release moved nothing: a new value of
+# an enum is not a new field, and a v5 reader's enum refusing it is handled where the older files are
+# written, not here.
+SCHEMA = "grownet.interaction_network/v6"
 # Older ids a reader still accepts, newest first. A v0 document is valid: its `significance` means what v0
 # said it means, which is why `grownet validate` names the version it read.
-PREVIOUS_SCHEMAS = ("grownet.interaction_network/v4", "grownet.interaction_network/v3",
+PREVIOUS_SCHEMAS = ("grownet.interaction_network/v5", "grownet.interaction_network/v4",
+                    "grownet.interaction_network/v3",
                     "grownet.interaction_network/v2", "grownet.interaction_network/v1",
                     "grownet.interaction_network/v0")
 KNOWN_SCHEMAS = (SCHEMA, *PREVIOUS_SCHEMAS)
@@ -59,6 +68,7 @@ EFFECTS = ("facilitation", "inhibition", "neutral")
 # gLV row fitted to the chemostat steady states of sub-communities (an effective coefficient: an effect
 # that needs a third organism is folded into the pairs; the steady-state derivation)
 EVIDENCE = ("biculture", "dropout", "steady_state", "spent_medium")
+SPENT_MEDIUM = "spent_medium"
 # what the comparison could say about the target's growth (grownet.interaction)
 OUTCOMES = ("quantified", "obligate", "abolished", "no_growth")
 # why an edge is low quality: hidden by default and never read as the absence of an interaction
@@ -242,6 +252,12 @@ class Edge:
     # the co-culture and the monoculture rate, so it names both if they differ. "unrecorded" where
     # mGrowthDB names none. Empty in a file older than v5
     technique: str = ""
+    # when the supernatant of a spent-medium arc was taken off the donor, as the study words it ("stationary
+    # phase", "24 h"), or "unrecorded" where it says nothing, which is every study mGrowthDB holds today
+    # (v6). None on any other arc: there is no supernatant to have collected. Karoline asked for the field
+    # on 2026-12-20, with the "unrecorded" value, because the collection time changes what such an
+    # experiment measures and mGrowthDB has nowhere to record it yet
+    collection_time: str | None = None
     rate_stage_method: str = ""
     rate_stage_n: int | None = None
     merged_arcs: int | None = None  # arcs merged into this one (register item 14), None when not merged
@@ -267,6 +283,12 @@ class Edge:
             problems.append(f"edge {self.source}->{self.target}: outcome {self.outcome!r} not in {OUTCOMES}")
         if self.evidence is not None and self.evidence not in EVIDENCE:
             problems.append(f"edge {self.source}->{self.target}: evidence {self.evidence!r} not in {EVIDENCE}")
+        # the field is when a supernatant was collected, so it means nothing on an arc that rests on none,
+        # and a reader filtering on it would silently take such an arc for a spent-medium one
+        if self.collection_time is not None and self.evidence != SPENT_MEDIUM:
+            problems.append(f"edge {self.source}->{self.target}: collection_time "
+                            f"{self.collection_time!r} on evidence {self.evidence!r}, where only "
+                            f"{SPENT_MEDIUM} rests on a collected supernatant")
         if not self.study_ids:
             problems.append(
                 f"edge {self.source}->{self.target}: no study_ids "
