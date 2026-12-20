@@ -457,6 +457,31 @@ lacto-N-tetraose, 9 of 29 on lacto-N-neotetraose and 10 of 27 on 3'-sialyllactos
 no-supernatant carbon-free control would separate the depletion from the effect of what was left, and this
 study holds none.
 
+**The collection time, and what the older files hold** (2026-12-20, #359, for #354). The format moved to
+`grownet.interaction_network/v6` for one arc field, `collection_time`: when the supernatant a spent-medium
+arc rests on was taken off the organism that made it, as the study words it, or `unrecorded` where it says
+nothing, which is every study mGrowthDB holds today. Karoline asked for the field with that value on
+2026-12-20, because how long the donor grew first changes what it leaves behind, so two arcs from
+supernatants collected at different times are not the same measurement, and a study that does record it can
+then be read without another format move. The field is null on every other arc, and an arc that carries one
+without spent-medium evidence is invalid: it would say a supernatant it does not rest on was collected.
+`evidence` gaining `spent_medium` moved no id, since a new value of an enum is not a new field.
+
+A merged arc carries a collection time only where every arc merged into it rests on a supernatant. Merging
+crosses evidence (Karoline, 2026-09-27), so a merge can mix a spent-medium arc with a co-culture one, and
+the result is then not a spent-medium arc. **Open question for the humans**: what a merged arc should say
+about evidence of several kinds at all, now that there are four values. Today it says `dropout` if any arc
+is a drop-out arc and otherwise the first arc's, which can read as a co-culture arc an arc half built from
+a supernatant.
+
+**What an installed copy is served.** A reader validates `evidence` against its own list of values and
+reports one outside it as a problem, not a note, so a single spent-medium arc in the file it fetches makes
+that whole file invalid to it and sends it to derive All live, which is the load the daily file exists to
+prevent. The value sits in a field every published format declares, so there is nothing to remove but the
+arc: the files for `/v3`, `/v4` and `/v5` leave the spent-medium arcs out, and `publish_all` says how many
+per format in the run log. Derived live on 2026-12-20, that is 462 arcs in the `/v6` file and 314 in each
+older one, which is exactly what those copies are served today.
+
 ## 9. Drop-out (leave-one-out) communities
 
 Deletion designs grow a community with one member removed and read the effect on the rest. They carry
@@ -832,12 +857,21 @@ pooled into one equation (`subcommunity.pool`), numpy 2.2.6 and scipy 1.13.0:
 
 ## Open decisions
 
+- **What a merged arc says when it mixes evidence of several kinds** (2026-12-20, with the spent-media
+  feature). Merging crosses evidence, which Karoline settled on 2026-09-27, and a merged arc states one
+  value: `dropout` if any merged arc is a drop-out arc, otherwise the first arc's. With `spent_medium` as a
+  fourth value that can label an arc `biculture` when half of it rests on an organism grown in another
+  organism's supernatant, a different measurement with a different control, which this release keeps out of
+  the adjacency matrix on purpose. Three options: leave it, with `experiments` and `condition` carrying the
+  detail; do not merge across this one, so spent-medium arcs merge only with each other; or let a merged
+  arc name several, which changes what the field means and moves the format id with it.
 - **Settled 2026-10-12 (#266): one format bump to `/v4`.** Karoline: "for 1-6, go with your
   recommendations", which for this item was one bump to `grownet.interaction_network/v4` with
   `metric_unit`, `window` and `window_unit` on the edge, and a node field `taxon_id_refused` beside
   `taxon_id` as mGrowthDB gives it (option b). All of it shipped in `/v4`; the current format is `/v5`, which
   adds `technique` on the edge and `merged_nodes` on the node, with `steady_state` as a new value of
-  `evidence`. The question as it was put on 2026-10-11 follows. Three things a reader who did not run
+  `evidence`; the current format is `/v6`, which adds `collection_time` on the edge, with `spent_medium` as a
+  new value of `evidence`. The question as it was put on 2026-10-11 follows. Three things a reader who did not run
   the tool cannot establish from the file need a field the format does not have: `metric_unit`, because
   all 223 corpus arcs carry a `metric_with`/`metric_without` pair and 190 of them carry no unit field of
   any kind while the All network mixes three units (#214); `window` and `window_unit`, because the

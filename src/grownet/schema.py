@@ -259,6 +259,9 @@ SCHEMA_DOC = {
                 "vs_other_removals": {"type": ["number", "null"]},
                 # v5: the technique the target was measured by (#305)
                 "technique": {"type": "string"},
+                # v6: when the supernatant of a spent-medium arc was collected (#359), as the study words
+                # it or "unrecorded"; null on any other arc, which rests on no supernatant
+                "collection_time": {"type": ["string", "null"]},
                 "rate_stage_method": {"type": "string"},
                 "rate_stage_n": {"type": ["integer", "null"]},
             },

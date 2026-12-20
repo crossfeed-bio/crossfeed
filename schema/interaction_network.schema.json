@@ -13,6 +13,7 @@
   "properties": {
     "schema": {
       "enum": [
+        "grownet.interaction_network/v6",
         "grownet.interaction_network/v5",
         "grownet.interaction_network/v4",
         "grownet.interaction_network/v3",
@@ -560,6 +561,12 @@
         },
         "technique": {
           "type": "string"
+        },
+        "collection_time": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "rate_stage_method": {
           "type": "string"

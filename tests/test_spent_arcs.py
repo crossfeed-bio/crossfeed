@@ -96,7 +96,8 @@ def test_each_arc_names_the_monoculture_it_was_compared_with_and_what_it_rests_o
     assert arc["experiments"] == ["I1_in_JCM1254_LAC", "MonoCulture_I1_LAC"]
     assert "culture_level_proxy" in arc["cautions"]
     assert arc["technique"] == "culture-level od"
-    assert any("records no collection time" in note for note in arc["notes"])
+    # the collection time is a field of the format from v6, not a note (#359): this study records none
+    assert arc["collection_time"] == "unrecorded"
     # the donor is not in the vessel, so there is nothing of it to average
     assert arc["partner_abundance"] is None and arc["partner_abundance_n"] is None
     # and the culture the arc comes from held the recipient alone

@@ -134,12 +134,12 @@ def test_a_document_from_the_previous_version_is_still_valid_and_named():
     the optional arc fields of #118, so that an installed 0.2.0 reads the daily network as a format it
     does not know and derives live rather than failing on a field it cannot build (#121), and to v3 before
     0.3.0 shipped with the two optional fields of #155 item 1. A field addition moves the id whether or
-    not the id it moves from was released; v2 never was. v4 came with 0.5.0, and v5 adds the arc's
-    technique (#305)."""
+    not the id it moves from was released; v2 never was. v4 came with 0.5.0, v5 adds the arc's
+    technique (#305), and v6 the collection time of a spent-medium arc's supernatant (#359)."""
     from grownet.model import KNOWN_SCHEMAS, PREVIOUS_SCHEMAS, SCHEMA
     from grownet.schema import validate_document
-    assert SCHEMA == "grownet.interaction_network/v5"
-    assert PREVIOUS_SCHEMAS == ("grownet.interaction_network/v4",
+    assert SCHEMA == "grownet.interaction_network/v6"
+    assert PREVIOUS_SCHEMAS == ("grownet.interaction_network/v5", "grownet.interaction_network/v4",
                                 "grownet.interaction_network/v3", "grownet.interaction_network/v2",
                                 "grownet.interaction_network/v1", "grownet.interaction_network/v0")
     assert KNOWN_SCHEMAS == (SCHEMA, *PREVIOUS_SCHEMAS)

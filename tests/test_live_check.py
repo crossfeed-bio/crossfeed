@@ -206,7 +206,7 @@ def test_the_published_file_and_its_legacy_copy_are_checked(tmp_path, monkeypatc
     legacy["network"]["edges"][0].pop("window")
     legacy["network"]["edges"] = legacy["network"]["edges"] + legacy["network"]["edges"]   # arcs doubled
     (out / "all_result.json").write_text(json.dumps(legacy))
-    assert any("different number of arcs" in p for p in live_check.check_published(str(out))[0])
+    assert any("arcs, where the current one has" in p for p in live_check.check_published(str(out))[0])
 
 
 def test_a_glv_check_that_found_no_coefficient_says_so(monkeypatch):
@@ -353,8 +353,10 @@ def test_the_older_file_s_arcs_below_the_threshold_are_checked_too(tmp_path, mon
         lambda d: d["absent"].update(schema="grownet.interaction_network/v4")))
     assert any(p.startswith(f"{below}: edges carry fields") and "window" in p for p in problems_with(
         lambda d: d["absent"]["edges"][0].update(window=30.0)))
-    assert f"{below}: a different number of arcs than the current one" in problems_with(
-        lambda d: d["absent"].update(edges=d["absent"]["edges"] * 2))
+    # the count is exact, and the message says both numbers (#359, where an older file leaves out the arcs
+    # its readers cannot name and the difference had to stop being a bare "different")
+    assert any(p.startswith(f"{below}: 4 arcs, where the current one has 2") for p in problems_with(
+        lambda d: d["absent"].update(edges=d["absent"]["edges"] * 2)))
 
 
 def test_a_file_its_reader_would_refuse_is_a_problem(tmp_path, monkeypatch):

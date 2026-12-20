@@ -257,14 +257,22 @@ def check_published(out_dir: str) -> tuple:
             problems.append(f"{legacy_path.name}: its derived_at differs from the current file's")
         parts = [("network", net)] + ([("absent", absent)] if absent is not None else [])
         for part, current in parts:
-            problems += _older_part(legacy_path.name, schema, part, legacy.get(part), current, manifest)
+            problems += _older_part(legacy_path.name, schema, part, legacy.get(part), current, manifest,
+                                    publish_all.left_out_for(current.edges, schema))
     return problems, (f"All: {len(net.edges)} arcs" + (f", {len(absent.edges)} below the threshold" if absent else "")
                       + coverage_note(net, absent, k=(net.meta.get("absence") or {}).get("k")))
 
 
-def _older_part(name: str, schema: str, part: str, doc, current, manifest: dict) -> list:
+def _older_part(name: str, schema: str, part: str, doc, current, manifest: dict, left_out=()) -> list:
     """The problems of one network inside an older-format file: there, valid, in that format, every field
-    one the format declares, and the same arcs in number as the current file's."""
+    one the format declares, and the same arcs in number as the current file's, less the ones that format
+    cannot name.
+
+    `left_out` is `publish_all.left_out_for`: the current file's arcs whose evidence this format's readers
+    would refuse the whole file over, so its file holds them as missing by design (#359). Nothing else may
+    go missing, and an arc that format CAN name must still be there, which is why the count is exact
+    rather than a floor.
+    """
     from grownet.schema import validate_document
     label = name if part == "network" else f"{name}, below the threshold"
     if not isinstance(doc, dict):
@@ -282,8 +290,19 @@ def _older_part(name: str, schema: str, part: str, doc, current, manifest: dict)
         extra = {k for item in doc.get(key, []) for k in item} - set(fields.get(kind, ()))
         if extra:
             problems.append(f"{label}: {key} carry fields {schema} does not declare: {sorted(extra)}")
-    if len(doc.get("edges", [])) != len(current.edges):
-        problems.append(f"{label}: a different number of arcs than the current one")
+    expected = len(current.edges) - len(left_out)
+    if len(doc.get("edges", [])) != expected:
+        problems.append(f"{label}: {len(doc.get('edges', []))} arcs, where the current one has "
+                        f"{len(current.edges)}"
+                        + (f" and {len(left_out)} of them have evidence {schema} cannot name"
+                           if left_out else ""))
+    # and the arcs it does hold are all nameable: one with an evidence value those readers refuse makes
+    # the whole file invalid to them, whatever the count says (#359)
+    unnameable = sorted({e.get("evidence") for e in doc.get("edges", [])
+                         if e.get("evidence") in {a.evidence for a in left_out}})
+    if unnameable:
+        problems.append(f"{label}: holds arcs with evidence {', '.join(unnameable)}, which readers of "
+                        f"{schema} refuse the whole file over")
     return problems
 
 

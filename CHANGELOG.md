@@ -6,6 +6,18 @@ content.
 
 ## [Unreleased]
 
+### Changed
+
+- **The format id moves to `grownet.interaction_network/v6`** (#359), for one new arc field,
+  `collection_time`: when the supernatant a spent-medium arc rests on was taken off the organism that made
+  it, as the study words it, or `unrecorded` where the study says nothing, which is every study mGrowthDB
+  holds today. No field changed meaning. `evidence` gained the value `spent_medium` in the same release,
+  which moves no id: a new value of an enum is not a new field.
+  The daily network is published in every format from `/v3` on, as before, and the older files now leave
+  out the arcs their readers cannot name: a copy of grownet that knows three `evidence` values reports a
+  fourth as a problem and would treat the whole file as invalid. So an installed 0.6.0 or earlier copy is
+  served exactly the arcs it was served before, and the spent-medium arcs reach it when it upgrades.
+
 ### Added
 
 - **Interactions from spent-medium experiments** (#358). The replicate comparison now derives a third
