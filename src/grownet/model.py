@@ -66,7 +66,8 @@ QUALITY_FLAGS = ("single_replicate", "strains_pooled", "non_batch", "removed_mem
 MERGED_MEDIUM_UNRECORDED = "of the merged arcs record no medium"
 
 CAUTIONS = ("two_replicates", "conditions_unverified", "stationary_phase_differs", "stationary_unchecked",
-            "zero_at_start", "untested", "continuous_culture", "window_partial", "rate_unchecked")
+            "zero_at_start", "untested", "continuous_culture", "window_partial", "rate_unchecked",
+            "culture_level_proxy")
 # what a node's id rests on: the NCBI taxon id of the strain, or genus and species of its name (#23)
 IDENTITIES = ("ncbi", "name", "genus")
 # whether a comparison counts as an interaction under the absence threshold (grownet.derive.absence)

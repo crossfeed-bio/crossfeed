@@ -420,7 +420,9 @@ const isHiddenByDefault=e=>flagsOf(e).some(f=>HIDDEN_BY_DEFAULT.includes(f));
 // filter kept unjudged), "rate_unchecked" (an integrated arc whose organism has one matched monoculture
 // set in its study, so nothing there measures how much its fitted rate moves with the condition: the one
 // assumption the design cannot test is unchecked rather than checked, and rate_mismatch_to_zero says how
-// large a mismatch would explain the arc away) and "window_partial" (an integrated fit whose rows cover less than half the
+// large a mismatch would explain the arc away), "culture_level_proxy" (both sides were measured as the
+// whole culture's optical density, a proxy for how much grew and not a count of it, compared as a ratio of
+// the same proxy on both sides, which is the only use that proxy is read for) and "window_partial" (an integrated fit whose rows cover less than half the
 // measured course, because the model has no lag term and no death term and stops at the end of the
 // plateau after the maximum: the coefficient describes that phase, and an effect that changes along the
 // growth curve is not treated): all are worth knowing and none disqualifies, so every caution

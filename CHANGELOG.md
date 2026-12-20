@@ -6,6 +6,14 @@ content.
 
 ## [Unreleased]
 
+### Added
+
+- **A culture-level optical density may be compared as a ratio** (#357), for the spent-medium comparison
+  and nothing else: the rate and the carrying capacity still refuse it, because a rate depends on the
+  proxy's linearity and a plateau is read where a proxy is least likely to be proportional to cell number.
+  An arc whose curves are such a proxy carries the caution `culture_level_proxy`, so a reader sees what it
+  rests on. The arcs themselves come next; this change reads the curves and derives nothing.
+
 ### Changed
 
 - **A stated carbon source now tells two media apart** (#355). A concentration written as "2% (w/v)
