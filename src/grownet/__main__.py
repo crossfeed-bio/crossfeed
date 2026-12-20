@@ -233,6 +233,7 @@ def _settings_of(a) -> dict:
             "absence_threshold": a.absence_threshold,
             "include_low_quality": a.include_low_quality, "correction": a.correction,
             "include_dropout": not a.no_dropout, "include_non_batch": a.include_non_batch,
+            "include_spent_medium": not getattr(a, "no_spent_medium", False),
             "no_growth_alpha": a.no_growth_alpha, "no_growth_factor": a.no_growth_factor,
             "max_adjusted_p": a.max_adjusted_p, "report_rates": a.report_rates,
             "include_absent": getattr(a, "include_absent", False),
@@ -265,7 +266,9 @@ def _resolve(a, announce=True):
         # the button sets them, and says so, rather than leaving a reader to remember them (#113). The
         # the metric came with the coefficients of #119: L is the log2 ratio of a growth rate. The rate
         # method is the reader's own setting (easylinear by default), with the lag always Baranyi's.
-        a.report_rates, a.no_dropout, a.metric = True, True, "growth_rate"
+        # a spent-medium arc is no gLV coefficient either: the actor is not in the vessel, so there is no
+        # abundance for a coefficient to multiply, and the adjacency matrix holds no such arc (#360)
+        a.report_rates, a.no_dropout, a.no_spent_medium, a.metric = True, True, True, "growth_rate"
         # and the integrated form, which is the one a coefficient should be fitted by (Karoline,
         # 2026-10-10). It is gLV mode that selects it, not the default, because it cannot express a
         # drop-out arc or a censored one and a network needs both.
@@ -964,6 +967,11 @@ def build_parser() -> argparse.ArgumentParser:
                           help="leave out interactions from drop-out communities (a community against the same "
                                "community without one member); included by default, labeled as possibly "
                                "indirect")
+    settings.add_argument("--no-spent-medium", action="store_true",
+                          help="leave out interactions from spent-media experiments (an organism grown in "
+                               "the cell-free supernatant another organism left, against the same organism "
+                               "in the plain medium on the same carbon source); included by default, "
+                               "labeled as the effect of what the other organism left behind")
     settings.add_argument("--include-non-batch", action="store_true",
                           help="also derive from chemostat and serial dilution experiments with a growth "
                                "measure that does not suit them (auc, growth_rate), flagged non_batch. With "

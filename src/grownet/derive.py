@@ -2403,13 +2403,16 @@ class ReplicateDeriver(Deriver):
     def __init__(self, method: str = "auc", spike_factor: float = SPIKE_FACTOR, client=None,
                  dropout: bool = True, include_non_batch: bool = False, no_growth_alpha: float = None,
                  no_growth_factor: float = None, keep=None, selection=None,
-                 capacity_max_fall: float = CAPACITY_MAX_FALL):
+                 capacity_max_fall: float = CAPACITY_MAX_FALL, spent_medium: bool = True):
         self.keep = keep
         self.selection = selection
         self.method = method
         self.spike_factor = spike_factor
         self.client = client
         self.dropout = dropout
+        # the spent-medium designs, on by default like the drop-out ones: both are comparisons of the
+        # default derivation that a reader may want out of a network (#360)
+        self.spent_medium = spent_medium
         self.include_non_batch = include_non_batch
         self.no_growth_alpha = no_growth_alpha
         self.no_growth_factor = no_growth_factor
@@ -2424,23 +2427,24 @@ class ReplicateDeriver(Deriver):
                                             self.method, self.spike_factor, self.dropout,
                                             self.include_non_batch, self.no_growth_alpha,
                                             self.no_growth_factor, self.keep, self.selection,
-                                            self.capacity_max_fall)
+                                            self.capacity_max_fall, self.spent_medium)
 
 
 def derive_interactions(client: MGrowthDBClient, study_id: str, deriver: Deriver = None,
                         metric: str = "auc", spike_factor: float = SPIKE_FACTOR, dropout: bool = True,
                         include_non_batch: bool = False, no_growth_alpha: float = None,
                         no_growth_factor: float = None, keep=None, selection=None,
-                        capacity_max_fall: float = CAPACITY_MAX_FALL):
+                        capacity_max_fall: float = CAPACITY_MAX_FALL, spent_medium: bool = True):
     """Fetch a study and its experiments from the API, then derive interactions with `deriver`
-    (default: ReplicateDeriver, the specified comparison). `metric`, `spike_factor`, `dropout` and
-    `capacity_max_fall` configure the default deriver only. `selection`, the page's second box, applies to
-    every deriver: one that `applies_selection` is handed it, any other is given the selected experiments.
+    (default: ReplicateDeriver, the specified comparison). `metric`, `spike_factor`, `dropout`,
+    `spent_medium` and `capacity_max_fall` configure the default deriver only. `selection`, the page's
+    second box, applies to every deriver: one that `applies_selection` is handed it, any other is given
+    the selected experiments.
     A deriver that reads measured series says so with `needs_client`."""
     deriver = deriver or ReplicateDeriver(method=metric, spike_factor=spike_factor, dropout=dropout,
                                          include_non_batch=include_non_batch, no_growth_alpha=no_growth_alpha,
                                          no_growth_factor=no_growth_factor, keep=keep, selection=selection,
-                                         capacity_max_fall=capacity_max_fall)
+                                         capacity_max_fall=capacity_max_fall, spent_medium=spent_medium)
     if getattr(deriver, "needs_client", False) and getattr(deriver, "client", None) is None:
         deriver.client = client
     if getattr(deriver, "needs_client", False):

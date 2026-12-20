@@ -15,6 +15,22 @@ Rules for this file:
 
 ## Current state
 
+- 2026-12-20: **the spent-media setting is in** (#360, the last build task of #354). `include_spent_medium`
+  on the page and `--no-spent-medium` on the command line, on by default, passed through
+  `ReplicateDeriver(spent_medium=...)` and `derive_interactions`. gLV mode unticks it beside the drop-out
+  one. Advanced settings has its FIRST heading, `<div class="group">` with the new `.group` style in
+  `brand.py`: "Which comparisons the replicate derivation includes", over the two comparison settings, as
+  Karoline asked on 2026-12-20. A later task may group the rest of that list the same way.
+  Live: the All network goes 462 to 314 arcs with the setting off, the 148 removed are all spent-medium,
+  none is added, and **no field changes on any remaining arc** except the corrected p-value, on 206 of
+  them, because the correction spans 148 fewer tests. The same is true of `--no-dropout` and always was.
+  The report's generic "with / without" wording is wrong for this design (both sides hold the same one
+  organism and the medium differs), so an arc of it reads "in the spent medium / in the plain medium" and
+  carries a line naming the donor, the recipient, the run and its control.
+  **To see the page from a worktree**, add a config to `.claude/launch.json` in the workspace folder with
+  `PYTHONPATH=<worktree>/src` on its own port: the plain "grownet" config runs the main checkout's
+  installed copy, so a worktree's page edits do not show in it.
+
 - 2026-12-20: **the format is `grownet.interaction_network/v6`** (#359, after #358). One new arc field,
   `collection_time`, the spent-medium supernatant's collection time or `unrecorded`; null elsewhere, and
   invalid on an arc without spent-medium evidence (`model.Edge.validate`; `schema.validate_document` routes
