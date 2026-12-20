@@ -102,8 +102,71 @@ def _have(e, *names):
     return [n for n in names if getattr(e, n) in (None, "", ())]
 
 
-def arc_problems(e, derivation: str, k: float | None = None, names: dict | None = None) -> list:
-    """What is wrong with one arc, as sentences naming it; [] when nothing is."""
+def _key(e) -> tuple:
+    """One arc, as `sparse` names it: its two organisms and the experiments it was compared in."""
+    return (e.source, e.target, tuple(e.experiments))
+
+
+def _needs_partner_abundance(e) -> bool:
+    return e.evidence == "biculture" and e.status != "absent" and e.outcome not in CENSORED
+
+
+# A partner abundance is the partner's mean level over the window the target's growth rate was fitted in,
+# and easylinear's window of h points needs h + 1 positive time points. A curve with fewer has no window,
+# so the arc has no partner abundance and the derivation says why in its notes, not on the arc. That first
+# happened on 2026-12-18, when SMGDB00000032 arrived with every curve measured at 0, 24, 48 and 72 h, and
+# this check then failed on all 40 of its quantified arcs. Such an arc is allowed to lack one, but only
+# after its curves are read back from mGrowthDB and the target's is too sparse in every co-culture
+# replicate: the published file cannot say why a field is empty, so the check measures it.
+def too_sparse_for_a_rate_window(replicates, source: str, target: str, window: int) -> bool:
+    """Whether `target` has fewer than `window` + 1 positive time points in every replicate that holds both
+    organisms. False when no replicate holds both, since then nothing was shown."""
+    co = [r for r in replicates if r.curve(source) is not None and r.curve(target) is not None]
+    return bool(co) and all(sum(v > 0 for v in r.curve(target).values) < window + 1 for r in co)
+
+
+def sparse_arcs(net, load) -> tuple:
+    """(keys, unread): the arcs lacking a partner abundance whose target curves are too sparse for a rate
+    window, and {key: why} for those whose curves could not be read. `load(experiment_id)` gives an
+    experiment's replicates. Only easylinear's window is known here, so under another rate method no arc
+    is excused."""
+    settings = net.meta.get("settings") or {}
+    if (settings.get("rate_method") or "easylinear") != "easylinear":
+        return set(), {}
+    from grownet.rates import DEFAULT_WINDOW
+    window = settings.get("rate_window") or DEFAULT_WINDOW
+    names = {nid: node.name or nid for nid, node in net.nodes.items()}
+    loaded, keys, unread = {}, set(), {}
+    for e in net.edges:
+        if not _needs_partner_abundance(e) or e.partner_abundance is not None:
+            continue
+        replicates = []
+        try:
+            for experiment in e.experiments:
+                if experiment not in loaded:
+                    loaded[experiment] = load(experiment)
+                replicates += loaded[experiment]
+        except Exception as err:   # noqa: BLE001 - named on the arc, which then stays a violation
+            unread[_key(e)] = f"{type(err).__name__}: {err}"
+            continue
+        if too_sparse_for_a_rate_window(replicates, names.get(e.source, e.source),
+                                        names.get(e.target, e.target), window):
+            keys.add(_key(e))
+    return keys, unread
+
+
+def _live_loader():
+    """Each experiment's replicates, read from mGrowthDB as the derivation reads them."""
+    from grownet.adapter import replicates_for_experiment
+    from grownet.mgrowthdb import MGrowthDBClient
+    client = MGrowthDBClient(cache_dir=None)
+    return lambda experiment: replicates_for_experiment(client, client.get_experiment(experiment))[0]
+
+
+def arc_problems(e, derivation: str, k: float | None = None, names: dict | None = None,
+                 sparse=frozenset()) -> list:
+    """What is wrong with one arc, as sentences naming it; [] when nothing is. An arc in `sparse` may lack
+    its partner abundance (see `too_sparse_for_a_rate_window`)."""
     names = names or {}
     where = (f"{names.get(e.source, e.source)} -> {names.get(e.target, e.target)} "
              f"({e.evidence}, {e.outcome}, {e.medium or e.condition})")
@@ -123,7 +186,7 @@ def arc_problems(e, derivation: str, k: float | None = None, names: dict | None 
         # an arc with no spread is undetermined (status None) and has no test; any other has one
         if e.status is not None:
             missing += _have(e, "sd", "q_value", "p_value")
-    if e.evidence == "biculture" and e.status != "absent" and e.outcome not in CENSORED:
+    if _needs_partner_abundance(e) and _key(e) not in sparse:
         missing += _have(e, "partner_abundance")
     if missing:
         out.append(f"{where}: missing {', '.join(sorted(set(missing)))}")
@@ -166,7 +229,7 @@ def arc_problems(e, derivation: str, k: float | None = None, names: dict | None 
     return out
 
 
-def network_problems(net, label: str, k=None) -> list:
+def network_problems(net, label: str, k=None, sparse=frozenset()) -> list:
     """Properties 3 and 4, and every arc's, for one derived network. `k` is the absence threshold to check
     its arcs' status against when its meta carries none: the published part below the threshold has
     `absence: null`, so its arcs, the ones the threshold defines, were never checked against it (Craig's
@@ -182,7 +245,7 @@ def network_problems(net, label: str, k=None) -> list:
     out += [f"{label}: genus node {nid} lists no strain in merged_nodes" for nid, node in net.nodes.items()
             if node.identity == "genus" and not node.merged_nodes]
     for e in net.edges:
-        out += [f"{label}: {p}" for p in arc_problems(e, derivation, k, names)]
+        out += [f"{label}: {p}" for p in arc_problems(e, derivation, k, names, sparse)]
         for sid in e.study_ids:
             study = net.studies.get(sid)
             if study is None:
@@ -198,12 +261,18 @@ def network_problems(net, label: str, k=None) -> list:
     return out
 
 
-def check_published(out_dir: str) -> tuple:
-    """(problems, what was checked) for the file the workflow just wrote."""
+def check_published(out_dir: str, load=None) -> tuple:
+    """(problems, what was checked) for the file the workflow just wrote. `load(experiment_id)` reads an
+    experiment's replicates, from mGrowthDB unless given, and only for arcs that lack a partner abundance."""
     payload = json.loads((Path(out_dir) / FILE).read_text(encoding="utf-8"))
     result = from_payload(payload)
     net = result["network"]
-    problems = network_problems(net, "All")
+    sparse, unread = set(), {}
+    if any(_needs_partner_abundance(e) and e.partner_abundance is None for e in net.edges):
+        sparse, unread = sparse_arcs(net, load or _live_loader())
+    problems = network_problems(net, "All", sparse=sparse)
+    problems += [f"All: {s} -> {t}: its curves could not be read back to see whether they are too sparse "
+                 f"for a rate window: {why}" for (s, t, _), why in unread.items()]
     # whether the copy that reads it would serve it: a file every copy refuses (another format, no time it
     # was derived at, another derivation) passed every check here while every copy derived All live, the
     # load the file exists to prevent (found in review)
@@ -259,6 +328,8 @@ def check_published(out_dir: str) -> tuple:
         for part, current in parts:
             problems += _older_part(legacy_path.name, schema, part, legacy.get(part), current, manifest)
     return problems, (f"All: {len(net.edges)} arcs" + (f", {len(absent.edges)} below the threshold" if absent else "")
+                      + (f"; no partner_abundance on {len(sparse)} arc(s) whose target curves are too sparse "
+                         "for a rate window, read back from mGrowthDB" if sparse else "")
                       + coverage_note(net, absent, k=(net.meta.get("absence") or {}).get("k")))
 
 
