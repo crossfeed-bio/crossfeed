@@ -15,6 +15,27 @@ Rules for this file:
 
 ## Current state
 
+- 2026-12-20: **a stated carbon source now tells two media apart** (#355, the first task of the
+  spent-medium feature #354). `media.alterations` could not read a concentration written as "2% (w/v)
+  lactose", or the same form after a plus sign, because a compound may not begin with a bracket: the five
+  carbon sources of SMGDB00000024 keyed as one medium and SMGDB00000023's polymeric and digested alginate
+  were not told apart. It also read a trailing "with 4 replicates" as part of the compound, which made one
+  medium into two in the same study. A cell-free supernatant is now a medium named by the donor and the
+  carbon source it was made on, read from "supernatant of <organism> grown on <sugar>" and never from
+  "grown on" alone, which SMGDB00000014 uses of an organism and its own medium.
+  **What this moves.** Measured live on 2026-12-20 over all 1332 experiments: 24 media by name, 178 by the
+  rule before, 197 after, the difference being SMGDB00000024 going from 2 media to 20. The published All
+  network does not change at all: derived live before and after, 35 nodes and 314 arcs both times, no arc
+  gained, lost or altered in any field, because the two studies this touches contribute no arcs yet. So the
+  medium rule is ready for the spent-medium arcs and nothing else had to be renegotiated.
+  **What is next.** #356 reads the design (donor, recipient, sugar, collection time) and resolves the
+  donor's name to a taxon; the medium key deliberately keeps the donor's name as the study wrote it. The
+  arcs themselves wait on #357 (culture-level OD for a ratio only) and #358.
+  **One thing to know when reading keys.** SMGDB00000024 states the amount for its oligosaccharides but
+  not for lactose, so one donor's tokens read "grown on 1% lacto-n-tetraose" and "grown on lactose". That
+  is the study's own wording; it separates the sugars correctly, and the pairing of a spent medium with its
+  control is #358's job, not the key's.
+
 - 2026-11-14: **the README's "where it settles" follows `settled`, not the sign of the full solution.**
   It used the full solution whenever no entry was at or below zero, but a positive interior can be
   unstable: three organisms with A / (r / K) = [[-1, -1.68, -0.8], [-0.44, -1, -1.58], [-2.49,

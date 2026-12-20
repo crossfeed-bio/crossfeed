@@ -383,6 +383,27 @@ and `Ct+Ms` in SMGDB00000013 and `LB+STneg` in SMGDB00000006. With them on, thos
 and 3 media that do not exist, and a co-culture would never match its own monocultures. With the
 description patterns alone they are one medium each and every real split survives.
 
+**The carbon source is part of the medium** (2026-12-20, #355, for the spent-medium feature #354). Two
+phrasings kept a stated carbon source out of the key. A concentration written as "2% (w/v) lactose" or
+"+ 0.1% (w/v) polymeric alginate" stopped the rule, because a compound may not begin with a bracket, so
+SMGDB00000024's five carbon sources were one medium and SMGDB00000023's polymeric and digested alginate
+were not told apart. A description ending "with 4 replicates" was read as part of the compound, so one
+study wrote one medium two ways ("+0.1% digested alginate with 4 replicates" and "+0.1% digested
+alginate"). Both are now read as what they say. Karoline asked for the first on 2026-12-20: "if you can,
+please pair on the sugar, so derive arcs specific for each medium (with its specific carbon source)".
+
+A spent medium is read as what the donor left, from "cell-free supernatant of <organism> grown on <sugar>",
+and the token names the donor and that sugar: two donors' supernatants are two media, and so are one
+donor's supernatants of two sugars. It is anchored on "supernatant of" and never on "grown on" alone, which
+SMGDB00000014 uses of an organism and its medium ("At monoculture grown on a minimal medium with 0.1%
+linoleic acid"). Resolving the donor's name to a taxon is the design reader's job (#356), not the medium's.
+
+Measured live on 2026-12-20, over all 1332 experiments mGrowthDB now holds: the names alone give **24**
+media, the rule before this change gives **178** and with it **197**. The 19 are SMGDB00000024, which goes
+from 2 media to 20: five carbon sources and fifteen supernatants, three donors on five sugars. Nothing in
+the published All network moves, because the two studies this changes contribute no arcs today: derived
+live before and after, both give 35 nodes and 314 arcs, with no arc gained, lost or changed in any field.
+
 ## 9. Drop-out (leave-one-out) communities
 
 Deletion designs grow a community with one member removed and read the effect on the rest. They carry
