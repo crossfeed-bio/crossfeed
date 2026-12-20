@@ -52,10 +52,13 @@ PREVIOUS_SCHEMAS = ("grownet.interaction_network/v4", "grownet.interaction_netwo
 KNOWN_SCHEMAS = (SCHEMA, *PREVIOUS_SCHEMAS)
 EFFECTS = ("facilitation", "inhibition", "neutral")
 # what an edge was derived from: a mono versus bi-culture comparison (a direct interaction), or a full
-# versus drop-out community comparison (not necessarily direct: strictly a hyper-arc, kept as an arc), or a
+# versus drop-out community comparison (not necessarily direct: strictly a hyper-arc, kept as an arc), a
+# spent-medium comparison (the target in the source's cell-free supernatant against the target in the plain
+# medium on the same carbon source: the source is not in the vessel, so the arc is the effect of what it
+# left behind, and it is no gLV coefficient, since a coefficient multiplies the actor's abundance), or a
 # gLV row fitted to the chemostat steady states of sub-communities (an effective coefficient: an effect
 # that needs a third organism is folded into the pairs; the steady-state derivation)
-EVIDENCE = ("biculture", "dropout", "steady_state")
+EVIDENCE = ("biculture", "dropout", "steady_state", "spent_medium")
 # what the comparison could say about the target's growth (grownet.interaction)
 OUTCOMES = ("quantified", "obligate", "abolished", "no_growth")
 # why an edge is low quality: hidden by default and never read as the absence of an interaction

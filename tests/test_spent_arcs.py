@@ -1,0 +1,144 @@
+"""Spent-medium arcs in the replicate comparison (#358, the fourth task of #354).
+
+Karoline's decisions of 2026-12-20, which these tests pin:
+
+  * "the control is organism grown in standard medium", on the same carbon source;
+  * "if you can, please pair on the sugar, so derive arcs specific for each medium (with its specific
+    carbon source)", so one arc per carbon source and not one pooled arc;
+  * "The organism grown in its own spent medium would measure intra-specific competition (diagonal of the
+    interaction matrix)", so a self run is no arc;
+  * optical density for "the area-under-the-curve or maximum metric" alone.
+
+Every curve here is the same shape, 0.1, 0.2 and 0.4 at 0, 1 and 2 h, scaled. An area is linear in the
+values, so the area of the shape at scale s is 0.45 s by the trapezoid rule ((0.1+0.2)/2 + (0.2+0.4)/2),
+and the log2 ratio of two scaled copies is log2 of the ratio of their scales, exactly. The shape also
+quadruples from its first point, so the no-growth rule counts both sides as grown.
+"""
+import math
+
+from grownet import derive, matrix
+from grownet.mgrowthdb import records_to_network
+
+DONOR = "Bifidobacterium bifidum JCM 1254"
+RECIPIENT = "Bifidobacterium breve I1"
+STRAINS = ({"name": DONOR, "NCBId": 398514}, {"name": RECIPIENT, "NCBId": 1685})
+SHAPE = (0.1, 0.2, 0.4)
+# the scale of each run's curves: in the supernatant twice the control on lactose, half of it on
+# 2'-fucosyllactose, so the two arcs are +1 and -1
+SCALES = {"I1_in_JCM1254_LAC": 2.0, "MonoCulture_I1_LAC": 1.0,
+          "I1_in_JCM1254_2FL": 1.0, "MonoCulture_I1_2FL": 2.0,
+          "JCM1254_in_JCM1254_LAC": 2.0, "MonoCulture_JCM1254_LAC": 1.0}
+
+
+class Client:
+    """Every bioreplicate carries one culture-level optical density series and nothing per strain."""
+
+    def get_bioreplicate(self, rid):
+        return {"id": rid, "name": rid, "isAverage": False, "measurementTimeUnits": "h",
+                "measurementContexts": [{"id": rid, "techniqueType": "od", "techniqueUnits": "OD600",
+                                         "subject": {"type": "bioreplicate"}}]}
+
+    def get_measurement_series(self, cid):
+        scale = SCALES[cid.rsplit("_", 1)[0]]
+        return [(float(t), value * scale, None) for t, value in enumerate(SHAPE)]
+
+
+def _exp(name, description, strain, reps=2):
+    return {"id": name, "name": name, "description": description, "cultivationMode": "batch",
+            "communityStrains": [s for s in STRAINS if s["name"] == strain],
+            "compartments": [{"mediumName": "mZMB"}],
+            "bioreplicates": [{"id": f"{name}_{i}", "name": f"{name}_{i}"} for i in range(1, reps + 1)]}
+
+
+def _spent(name, strain, sugar):
+    return _exp(name, f"{strain} was cultured in carbon-free mZMB and cell-free supernatant of {DONOR} "
+                      f"grown on {sugar} (ratio 1:1) with 2 replicates.", strain)
+
+
+def _mono(name, strain, sugar):
+    return _exp(name, f"{strain} was cultured in mZMB with 2% (w/v) {sugar} with 2 replicates.", strain)
+
+
+def _study():
+    return [_mono("MonoCulture_I1_LAC", RECIPIENT, "lactose"),
+            _mono("MonoCulture_I1_2FL", RECIPIENT, "2'-fucosyllactose (2'-FL)"),
+            _mono("MonoCulture_JCM1254_LAC", DONOR, "lactose"),
+            _spent("I1_in_JCM1254_LAC", RECIPIENT, "lactose"),
+            _spent("I1_in_JCM1254_2FL", RECIPIENT, "2'-fucosyllactose (2'-FL)"),
+            _spent("JCM1254_in_JCM1254_LAC", DONOR, "lactose")]
+
+
+def _derive(**kwargs):
+    return derive.interactions_from_replicates(Client(), {"id": "S24"}, _study(), study_id="S24", **kwargs)
+
+
+def test_one_arc_per_carbon_source_with_the_ratio_computed_by_hand():
+    """Two sugars, two arcs, pointing opposite ways. On lactose the recipient's curve in the supernatant
+    is twice the control's, so its area is twice the control's area (0.9 against 0.45) and the strength is
+    log2 2 = +1; on 2'-fucosyllactose it is the other way round, so log2 (1/2) = -1. Each arc names its own
+    medium, so the two are not pooled into one."""
+    records, skipped = _derive()
+    arcs = {r["medium"]: r for r in records if r["evidence"] == "spent_medium"}
+    assert len(arcs) == 2, [r["condition"] for r in records]
+    by_condition = {r["condition"]: r for r in arcs.values()}
+    assert math.isclose(by_condition["I1_in_JCM1254_LAC"]["strength"], 1.0)
+    assert math.isclose(by_condition["I1_in_JCM1254_2FL"]["strength"], -1.0)
+    for arc in arcs.values():
+        assert arc["source_name"] == DONOR and arc["target_name"] == RECIPIENT
+        assert arc["metric"] == "auc" and arc["outcome"] == "quantified"
+        assert arc["n_with"] == 2 and arc["n_without"] == 2
+
+
+def test_each_arc_names_the_monoculture_it_was_compared_with_and_what_it_rests_on():
+    """A reader has to be able to find the control and to see that the curves are a proxy."""
+    records, _ = _derive()
+    arc = next(r for r in records if r["condition"] == "I1_in_JCM1254_LAC")
+    assert arc["experiments"] == ["I1_in_JCM1254_LAC", "MonoCulture_I1_LAC"]
+    assert "culture_level_proxy" in arc["cautions"]
+    assert arc["technique"] == "culture-level od"
+    assert any("records no collection time" in note for note in arc["notes"])
+    # the donor is not in the vessel, so there is nothing of it to average
+    assert arc["partner_abundance"] is None and arc["partner_abundance_n"] is None
+    # and the culture the arc comes from held the recipient alone
+    assert arc["community"] == [arc["target"]]
+
+
+def test_a_recipient_in_its_own_supernatant_gives_no_arc_and_says_why():
+    """Karoline put that comparison on the diagonal of the interaction matrix, which is not an arc."""
+    records, skipped = _derive()
+    assert not any(r["condition"] == "JCM1254_in_JCM1254_LAC" for r in records)
+    assert any("diagonal of the interaction matrix" in why for _, why in skipped), skipped
+
+
+def test_the_setting_leaves_them_out_and_says_so():
+    records, skipped = _derive(spent_medium=False)
+    assert not any(r["evidence"] == "spent_medium" for r in records)
+    assert any("spent-medium designs switched off" in why for _, why in skipped)
+
+
+def test_a_growth_rate_metric_derives_no_spent_medium_arc():
+    """Karoline allowed the area under the curve and the maximum alone: a rate from a culture-level proxy
+    is the thing #140 refused, and the ratio does not make it readable."""
+    records, skipped = _derive(method="growth_rate:easylinear:5")
+    assert not any(r["evidence"] == "spent_medium" for r in records)
+    assert any("a spent-medium comparison is derived on auc or max" in why for _, why in skipped)
+
+
+def test_the_adjacency_matrix_holds_none_of_them():
+    """A cell of the matrix multiplies the actor's abundance, and in a spent medium that abundance is
+    zero: the arc is not a coefficient at all, so it is left out and the file beside the grid says so."""
+    records, _ = _derive()
+    net = records_to_network([{**r, "status": "present"} for r in records])
+    assert matrix.spent_medium_arcs(net) == 2
+    assert matrix.cells(net) == ({}, []), "no cell comes from a spent-medium arc"
+    about = matrix.matrix_about(net)
+    assert "2 arc(s) of this network are not in this matrix" in about
+    assert "cell-free supernatant" in about
+
+
+def test_a_spent_medium_run_is_not_read_as_the_organism_s_own_monoculture():
+    """Its rate and its plateau belong to the spent medium, not to the organism, and r_i and the carrying
+    capacity are read as the organism's own."""
+    found, skipped = derive.monoculture_rates(Client(), _study(), identities={})
+    assert found == {}
+    assert any("grown in another organism's spent medium" in why for _, why in skipped), skipped

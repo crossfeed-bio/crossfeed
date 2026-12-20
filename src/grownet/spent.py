@@ -151,6 +151,50 @@ def carbon_source(experiment: dict) -> str:
     return ""
 
 
+# an amount at the start of a carbon-source token: the study states one for its oligosaccharides and not
+# for the lactose its supernatants were made on, and "2% lactose" and "lactose" are one carbon source
+_AMOUNT = re.compile(r"(?i)^\d+(?:\.\d+)?\s*(?:%|mm|mmol|g/l|mg/l|mg/ml|um|µm|μm)\s*")
+
+
+def carbon_compound(token: str) -> str:
+    """What a carbon-source token names, without its amount: "2% lactose" and "lactose" are one source."""
+    return _AMOUNT.sub("", (token or "").strip())
+
+
+def plain_controls(design, experiments) -> list:
+    """The experiments a spent-medium run is compared with: the recipient grown in the plain medium on the
+    same carbon source (Karoline, 2026-12-20: "the control is organism grown in standard medium").
+
+    Matched on the carbon source and not on the medium's whole identity, which cannot match by
+    construction: the spent medium is the plain one with its carbon gone and a supernatant added. A control
+    is any single-strain run that is not itself a spent-medium run, that states the same carbon source with
+    or without its amount, and that is **the same strain record**, not merely the same species.
+
+    The strain and not the species, though the network's nodes are species: SMGDB00000024 holds four
+    Bifidobacterium longum strains, and matching by species gave each spent-medium run four controls, so
+    the ratio would have carried the differences between those strains as if they were the medium's effect.
+    The recipient's own monoculture is recorded in the same study under the same conditions, so there is no
+    reason to reach for another strain's. Where the recipient has no monoculture on that carbon source,
+    there is no control and the run yields no arc.
+    """
+    wanted = carbon_compound(design.carbon_source)
+    found = []
+    for exp in experiments:
+        members = exp.get("communityStrains") or []
+        if len(members) != 1 or donor_phrase(exp):
+            continue
+        strain = members[0]
+        same = (strain.get("NCBId") == design.recipient_taxon
+                if strain.get("NCBId") is not None and design.recipient_taxon is not None
+                else (strain.get("name") or "") == design.recipient)
+        if not same or (strain.get("name") or "") != design.recipient:
+            continue
+        sources = {carbon_compound(t[1:]) for t in alterations(exp) if t.startswith("+")}
+        if wanted and wanted in sources:
+            found.append(exp)
+    return found
+
+
 def read(experiment: dict, strains) -> tuple:
     """(what the experiment says, "") for a spent-medium run, else (None, why it cannot be read).
 

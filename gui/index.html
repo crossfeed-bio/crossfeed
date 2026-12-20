@@ -485,8 +485,14 @@ function evidenceTag(e){const v=String(e.evidence||"");
   if(v==="dropout")return "indirect (drop-out)";
   if(v==="biculture")return "direct (mono vs bi-culture)";
   if(v==="steady_state")return "effective (sub-community steady states)";
+  if(v==="spent_medium")return "spent medium (the source's supernatant)";
   return "";}
-function evidenceNote(e){return isIndirect(e)
+const isSpentMedium=e=>String(e.evidence||"")==="spent_medium";
+function evidenceNote(e){
+  if(isSpentMedium(e))return "the target grown in the source's cell-free supernatant against the target in "
+    +"the plain medium on the same carbon source: the source was not in the vessel, so this is the effect "
+    +"of what it left behind, and it is not a gLV coefficient and not in the adjacency matrix";
+  return isIndirect(e)
   ? "from a drop-out community, so the source may act through a third species; strictly a hyper-arc"
   : "";}
 

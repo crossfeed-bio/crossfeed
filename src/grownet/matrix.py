@@ -31,7 +31,7 @@ import statistics
 import zipfile
 
 from . import brand
-from .interaction import ABOLISHED, OBLIGATE
+from .interaction import ABOLISHED, OBLIGATE, SPENT_MEDIUM
 from .model import MERGED_MEDIUM_UNRECORDED, InteractionNetwork, genus_name
 from .rates import doubling_time
 
@@ -141,6 +141,13 @@ def cells(net: InteractionNetwork) -> tuple:
     """
     measured, censored = {}, {}
     for edge in net.edges:
+        if SPENT_MEDIUM in (edge.evidence or ""):
+            # a spent-medium arc is the effect of what the source left behind, measured with the source
+            # absent from the vessel. A gLV coefficient multiplies the actor's abundance, and here that
+            # abundance is zero, so such an arc is not a coefficient of this matrix at all: it is left out
+            # rather than counted apart, which is what a drop-out arc gets (#358). `spent_medium_arcs`
+            # counts them so the file beside the grid can say so.
+            continue
         pair = (edge.target, edge.source)
         if edge.status != "absent" and edge.strength is not None:
             measured.setdefault(pair, []).append(edge.strength)
@@ -155,6 +162,11 @@ def cells(net: InteractionNetwork) -> tuple:
         numbers = measured.get(pair)
         values[pair] = statistics.median(numbers) if numbers else None
     return values, conflicts
+
+
+def spent_medium_arcs(net: InteractionNetwork) -> int:
+    """How many arcs of this network come from a spent-medium design, which this matrix leaves out."""
+    return sum(1 for e in net.edges if SPENT_MEDIUM in (e.evidence or "") and e.status != "absent")
 
 
 def media(net: InteractionNetwork) -> list:
@@ -614,6 +626,13 @@ def matrix_about(net: InteractionNetwork, csv_name: str = "grownet_matrix.csv") 
                   + ", it was hidden as low quality, or the pair's arcs disagree in sign (listed below).")
     lines += para("NA is a comparison where one side did not grow, so no ratio exists: those cells are "
                   "listed below with the bound the network's arcs carry.")
+    left_out = spent_medium_arcs(net)
+    if left_out:
+        lines += para(f"{left_out} arc(s) of this network are not in this matrix: they compare an organism "
+                      "grown in another organism's cell-free supernatant with the same organism grown in "
+                      "the plain medium. The actor is not in the vessel there, so its abundance is zero, "
+                      "and a cell of this matrix multiplies the actor's abundance. They are in the network "
+                      "file, with evidence spent_medium.")
     within = counts(net).get("within_one_organism")
     if within:
         # a within-genus arc has no cell of its own: the diagonal is written there, as the page says (#248)
