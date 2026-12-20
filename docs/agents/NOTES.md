@@ -15,6 +15,36 @@ Rules for this file:
 
 ## Current state
 
+- 2026-12-20: **reading a spent-medium experiment** (#356, after #355, both for #354). `grownet.spent`
+  turns one experiment of SMGDB00000024 into the facts an arc needs: the recipient (its single community
+  strain), the donor, the carbon source the donor was grown on (from the medium rule), and the collection
+  time of the supernatant.
+  **The donor needs three routes, and that is the point of the module.** It is named in prose alone, and
+  each of this study's three donors disagrees with its own strain record differently: "Bifidobacterium
+  bifidum JCM 1254" is the record; "Bacteroides thetaiotaomicron VPI-5482" is recorded as "Cato VIP 5482",
+  so only genus and species reach it; "Bifidobacterium infantis ATCC 15697" is recorded as "Bifidobacterium
+  longum subsp. infantis ATCC 15697", so only the designation reaches it. Routes are tried most specific
+  first and `matched_by` says which carried it. A phrase that reaches two nodes of the study is refused
+  rather than guessed, and so is one that reaches none, with the organism named in the reason.
+  **Read live over all 240 experiments of the study**: 180 spent runs read, none refused, 60 monocultures
+  correctly not read; each donor placed by a different route, 60 runs each; all five carbon sources read;
+  every collection time `unrecorded`, which is right, since the study states none.
+  **A self run is a comparison of nodes, not of names.** 30 of the 180 are the matrix diagonal: the 15
+  where the recipient is the donor strain, and 15 more where a Bifidobacterium longum strain grows in the
+  supernatant of Bifidobacterium longum subsp. infantis, which is one node under two taxa (216816 and
+  391904). A name comparison would have found only half of them. Karoline put the diagonal out of scope for
+  this feature, so #358 keeps these out of the arcs.
+  **A data problem in mGrowthDB that #358 has to know about** (reported to Karoline on 2026-12-20, to be
+  fixed in the database and not in the tool): three experiments of this study record a community strain
+  their own name contradicts, all three recording ATCC 15697. `MonoCulture_VPI5482_LNT` and
+  `VPI5482_in_JCM1254_LNnT` should be Bacteroides thetaiotaomicron, `WAL14673_in_VPI5482_LNnT` should be
+  Lachnoclostridium symbiosum. The strain counts across the study show the same thing: ATCC 15697 appears
+  in 23 experiments where every other strain appears in 20, and the two it displaced appear in 18 and 19.
+  The reader does not second-guess the structured record, so until the database is fixed, two spent-medium
+  arcs would carry ATCC 15697 as the recipient and one monoculture control would be filed under it. No
+  fuzzy name check went in to catch them: "VPI5482" against "Cato VIP 5482" is a transposition, and a rule
+  loose enough to match it is a rule that guesses.
+
 - 2026-12-20: **a stated carbon source now tells two media apart** (#355, the first task of the
   spent-medium feature #354). `media.alterations` could not read a concentration written as "2% (w/v)
   lactose", or the same form after a plus sign, because a compound may not begin with a bracket: the five
