@@ -130,6 +130,10 @@ DEFAULTS = {"metric": "auc", "rate_method": rates.DEFAULT_METHOD, "rate_window":
             # are off on both sides, so it could not see what the default costs a network.
             "derivation": "replicate",
             "include_dropout": True,
+            # the spent-medium comparison, on by default, beside the drop-out one: both are kinds of
+            # comparison the default derivation makes, and Karoline asked for them side by side so a
+            # reader can include or exclude each (2026-12-20)
+            "include_spent_medium": True,
             "include_non_batch": False, "conditions": "", "exclude_studies": "", "only_entered": True,
             "technique": "",
             "merge_arcs": False, "min_studies": 1, "merge_genera": False,
@@ -208,6 +212,7 @@ def _settings_block(settings: dict, token: str = "", job: str = "") -> str:
     rates_on = " checked" if s["report_rates"] else ""
     steady_on = " checked" if s.get("steady_check") else ""
     dropout = " checked" if s["include_dropout"] else ""
+    spent = " checked" if s.get("include_spent_medium", True) else ""
     absent = " checked" if s["include_absent"] else ""
     non_batch = " checked" if s["include_non_batch"] else ""
     corrections = "".join(f"<option value=\"{c}\"{' selected' if s['correction'] == c else ''}>{label}</option>"
@@ -258,12 +263,26 @@ def _settings_block(settings: dict, token: str = "", job: str = "") -> str:
   <span class="muted">score the gLV parameters against the steady states mGrowthDB holds for these
   organisms in continuous culture: a chemostat satisfies A x = -(r - D) there and was never used to fit
   them. Needs Report growth rates, and reads curves the search did not need</span></div>
+<div class="group">Which comparisons the replicate derivation includes
+  <span class="muted">each of these is a kind of comparison the default derivation makes, named by the
+  evidence value on its arcs. Both are on by default, and each can be left out on its own. They change
+  nothing under the integrated or the steady-state derivation, which make neither comparison</span></div>
 <div class="row"><label><input type="checkbox" name="include_dropout" value="1"{dropout}>
   Include drop-out communities</label>
   <span class="muted">arcs from a community compared with the same community without one member, labeled
   evidence dropout; on by default. Such an arc may act through a third species, so gLV mode unticks it.
   It applies to the default derivation only: the integrated form, which gLV mode selects, refuses a
   community of three or more, so under that form this setting changes nothing</span></div>
+<div class="row"><label><input type="checkbox" name="include_spent_medium" value="1"{spent}>
+  Include spent-media experiments</label>
+  <span class="muted">arcs from an organism grown in the cell-free supernatant another organism left
+  behind, compared with the same organism grown in the plain medium on the same carbon source, labeled
+  evidence spent_medium; on by default. The arc is the effect of what the other organism left, since it
+  is not in the vessel: there is no partner abundance, and the adjacency matrix holds no such arc, because
+  a cell of it multiplies the actor's abundance. One arc per carbon source. The arc says when the
+  supernatant was collected, or that the study records no collection time, which changes what the
+  experiment measures. Where a study measures these runs by the optical density of the whole culture, as
+  the one such study does, the ratio rests on that and the arc is flagged. gLV mode unticks it</span></div>
 <div class="row"><label><input type="checkbox" name="include_low_quality" value="1"{low}>
   Show low-quality edges</label>
   <span class="muted">pooled strains, a chemostat curve, or a drop-out whose removed member was still detected;
@@ -1071,7 +1090,8 @@ def glv_mode_on(settings: dict) -> bool:
     completing it (found reviewing #199, 2026-10-10).
     """
     s = {**DEFAULTS, **(settings or {})}
-    return (bool(s["report_rates"]) and not s["include_dropout"] and s["metric"] == "growth_rate"
+    return (bool(s["report_rates"]) and not s["include_dropout"] and not s.get("include_spent_medium")
+            and s["metric"] == "growth_rate"
             and s["derivation"] in ("integrated", "steady"))
 
 
@@ -1091,10 +1111,12 @@ def glv_mode(settings: dict, on: bool = True) -> dict:
         # the steady-state derivation is a gLV-mode choice too ("just for gLV mode and chemostat", #310),
         # so pressing the mode with it chosen keeps it
         keep = settings.get("derivation") == "steady"
-        return {**settings, "report_rates": True, "include_dropout": False, "metric": "growth_rate",
+        return {**settings, "report_rates": True, "include_dropout": False, "include_spent_medium": False,
+                "metric": "growth_rate",
                 "derivation": "steady" if keep else "integrated"}
     return {**settings, "report_rates": DEFAULTS["report_rates"],
-            "include_dropout": DEFAULTS["include_dropout"], "metric": DEFAULTS["metric"],
+            "include_dropout": DEFAULTS["include_dropout"],
+            "include_spent_medium": DEFAULTS["include_spent_medium"], "metric": DEFAULTS["metric"],
             "derivation": DEFAULTS["derivation"]}
 
 
@@ -1140,6 +1162,7 @@ def parse_settings(form: dict) -> dict:
     settings["include_low_quality"] = bool(form.get("include_low_quality"))
     settings["include_absent"] = bool(form.get("include_absent"))
     settings["include_dropout"] = bool(form.get("include_dropout"))
+    settings["include_spent_medium"] = bool(form.get("include_spent_medium"))
     settings["include_non_batch"] = bool(form.get("include_non_batch"))
     settings["merge_arcs"] = bool(form.get("merge_arcs"))
     settings["merge_genera"] = bool(form.get("merge_genera"))
@@ -1343,6 +1366,7 @@ def _run_query(client, entries, settings: dict | None = None, index: dict | None
                 results.append(derive_interactions(client, study_id, deriver=deriver,
                                                    metric=metric_name(s),
                                                    spike_factor=s["spike_factor"], dropout=s["include_dropout"],
+                                                   spent_medium=s.get("include_spent_medium", True),
                                                    include_non_batch=s["include_non_batch"],
                                                    no_growth_alpha=s["no_growth_alpha"],
                                                    no_growth_factor=s["no_growth_factor"], keep=narrowed,

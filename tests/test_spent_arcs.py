@@ -143,3 +143,66 @@ def test_a_spent_medium_run_is_not_read_as_the_organism_s_own_monoculture():
     found, skipped = derive.monoculture_rates(Client(), _study(), identities={})
     assert found == {}
     assert any("grown in another organism's spent medium" in why for _, why in skipped), skipped
+
+
+# ---- the setting, and what a reader is told (#360) ----
+
+def test_the_setting_removes_exactly_the_spent_medium_arcs_and_nothing_else():
+    """Karoline asked for a checkbox that includes or excludes them, beside the drop-out one. Off, the
+    other arcs of the same run are untouched, down to every field."""
+    with_them, _ = _derive()
+    without, skipped = _derive(spent_medium=False)
+    assert [r for r in with_them if r["evidence"] == "spent_medium"], "the fixture derives some"
+    assert not [r for r in without if r["evidence"] == "spent_medium"]
+    others = [r for r in with_them if r["evidence"] != "spent_medium"]
+    assert without == others, "an arc of another design changed with the setting"
+    assert any("spent-medium designs switched off" in why for _, why in skipped)
+
+
+def test_the_page_and_the_command_line_offer_the_setting_and_explain_the_design():
+    """The acceptance check of the task: each surface renders and says what a spent-medium arc is, with no
+    issue number anywhere in it (tests/test_interface.py scans every surface for those)."""
+    from grownet.__main__ import build_parser
+    from grownet.gui import DEFAULTS, _settings_block
+    from grownet.help import SETTINGS
+
+    assert DEFAULTS["include_spent_medium"] is True, "included by default"
+    form = _settings_block(dict(DEFAULTS))
+    assert 'name="include_spent_medium"' in form and "Include spent-media experiments" in form
+    # under one heading with the drop-out setting, which is what Karoline asked for, and directly beside it
+    heading = "Which comparisons the replicate derivation includes"
+    assert heading in form
+    assert form.index(heading) < form.index('name="include_dropout"') < form.index('name="include_spent_medium"')
+    # the page's row says the control, the carbon source, the collection time and the proxy
+    row = form[form.index('name="include_spent_medium"'):]
+    row = row[:row.index("</div>")]
+    for said in ("cell-free supernatant", "plain medium on the same carbon source", "collected",
+                 "optical density", "per carbon source"):
+        assert said in row, said
+    # the command line names the same setting, and the help text behind both is one entry
+    name, switch, text = SETTINGS["include_spent_medium"]
+    assert (name, switch) == ("Include spent-media experiments", "--no-spent-medium")
+    for said in ("control", "carbon source", "collection time", "optical density", "no partner abundance",
+                 "adjacency matrix", "its own supernatant"):
+        assert said in text, said
+    cli = next(a for a in build_parser()._subparsers._actions if a.choices).choices["derive"].format_help()
+    assert "--no-spent-medium" in cli and "cell-free supernatant" in cli
+
+
+def test_the_report_names_the_donor_the_recipient_the_carbon_source_and_the_control():
+    """The task's third acceptance check. The medium label carries the carbon source the supernatant was
+    made on, and the experiment list carries the run and its control."""
+    from grownet.report import _edge_line
+    records, _ = _derive()
+    net = records_to_network([{**r, "status": "present"} for r in records])
+    arc = next(e for e in net.edges if e.condition == "I1_in_JCM1254_LAC")
+    line = _edge_line(net, arc)
+    assert f"spent medium: {RECIPIENT} in the cell-free supernatant of {DONOR}" in line
+    assert "against " + RECIPIENT + " in the plain medium on the same carbon source" in line
+    assert "grown on lactose" in line, "the carbon source, in the medium label"
+    assert "experiment I1_in_JCM1254_LAC, control MonoCulture_I1_LAC" in line
+    assert "the study records no collection time for the supernatant" in line
+    # and the two sides are named for what they are: this design compares media, not partner present or
+    # absent, so "with / without" would say the wrong thing
+    assert "in the spent medium /" in line and "in the plain medium (auc)" in line
+    assert "replicates 2 in the spent medium / 2 in the plain medium" in line

@@ -20,6 +20,15 @@ content.
 
 ### Added
 
+- **A setting for the spent-media experiments** (#360), on the page and as `--no-spent-medium`, on by
+  default and beside the drop-out one under a new heading in Advanced settings, "Which comparisons the
+  replicate derivation includes". The gLV mode button unticks it: a spent-medium arc is no gLV coefficient,
+  since the actor is not in the vessel. The page, the command line help, the help page and the report say
+  what such an arc is: the control it was compared with, the carbon source, the collection time or that the
+  study records none, and that the ratio rests on the optical density of the whole culture where a study
+  measures these runs that way. The report names each arc's donor, recipient, carbon source, run and
+  control, and calls its two sides the spent and the plain medium rather than with and without a partner.
+
 - **Interactions from spent-medium experiments** (#358). The replicate comparison now derives a third
   design: the recipient grown in a donor's cell-free supernatant against the same recipient's monoculture
   in the plain medium on the same carbon source, one arc per carbon source, with evidence `spent_medium`.

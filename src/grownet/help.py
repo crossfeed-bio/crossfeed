@@ -223,6 +223,26 @@ SETTINGS = {
                        "with how many there were. Tick it to keep them in the file as well, with status "
                        "absent: each carries effect_over_sd, the quantity k cuts, so you can move the "
                        "threshold in Cytoscape on that column without searching again."),
+    "include_spent_medium": ("Include spent-media experiments", "--no-spent-medium",
+                            "Arcs from an organism grown in the cell-free supernatant another organism left "
+                            "behind, against the same organism grown in the plain medium on the same carbon "
+                            "source, which is the control. On by default; --no-spent-medium leaves them "
+                            "out. The organism whose supernatant it is was never in that vessel, so the arc "
+                            "is the effect of what it left behind: it carries no partner abundance, there "
+                            "is nothing of that organism to average, and the adjacency matrix holds no such "
+                            "arc, since a cell of the matrix multiplies the actor's abundance. One arc per "
+                            "carbon source, because what an organism leaves depends on what it was fed. "
+                            "Each arc says when the supernatant was taken off that organism, or that the "
+                            "study records no collection time, which is the case for every study mGrowthDB "
+                            "holds today: how long it grew first changes what it leaves, so two arcs from "
+                            "supernatants collected at different times are not the same measurement. An "
+                            "organism grown in its own supernatant gives no arc, since that measures the "
+                            "organism against itself. Where such runs are measured by the optical density "
+                            "of the whole culture, which is how the one study holding them measures them, "
+                            "the ratio rests on a culture-level proxy and every arc says so. It governs "
+                            "the default derivation: the integrated and steady-state forms make no such "
+                            "comparison, so under them this setting changes nothing. The gLV mode button "
+                            "unticks it."),
     "include_dropout": ("Include drop-out communities", "--no-dropout",
                         "Arcs from a community compared with the same community without one member. On by "
                         "default; --no-dropout leaves them out. Such an arc says the removed member affects "
@@ -368,6 +388,7 @@ SETTINGS = {
 # command line options of `derive` that are not advanced settings -> what they do
 CLI_ONLY = {
     "--glv-mode": "the page's gLV mode button, from the command line: --report-rates, --no-dropout, "
+                  "--no-spent-medium, "
                   "--metric growth_rate and the integrated derivation together, which is what a fitted "
                   "coefficient needs",
     "--rates": "write the growth rates to a CSV file, the page's Download the growth rates (needs "
@@ -1022,7 +1043,15 @@ measure, in the <a href="#settings">advanced settings</a>).</p>
 <p>The comparison holds only when both species are counted separately in the co-culture, by a technique
 that tells them apart and is the same one used alone, and when alone and together were grown under the same
 conditions; grownet checks both (<a href="#decisions">why it works this way</a>). The same comparison runs
-on drop-out experiments, a community with and without one member. A change says that the partner affects
+on drop-out experiments, a community with and without one member, and on spent-media experiments, where
+one organism grows in the cell-free supernatant another organism left behind and the control is the same
+organism in the plain medium on the same carbon source. There the organism whose supernatant it is was
+never in the vessel, so the arc is the effect of what it left: it carries no partner abundance, and the
+adjacency matrix holds no such arc, since a cell of that matrix multiplies the actor's abundance. One arc
+per carbon source, because what an organism leaves depends on what it was fed, and each arc says when the
+supernatant was taken off it, or that the study records no collection time, since how long it grew first
+changes what it leaves. An organism grown in its own supernatant gives no arc: that measures the organism
+against itself. A change says that the partner affects
 the species, not how: cross-feeding, competition for a nutrient, a toxin or a change of pH look the same
 here. Gause's yeasts are a case in point (Gause 1932, 1934): in mixed culture without oxygen, a yeast he
 named <i>Schizosaccharomyces kephir</i> inhibited <i>Saccharomyces cerevisiae</i> strongly, and only a

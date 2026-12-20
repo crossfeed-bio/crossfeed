@@ -180,7 +180,7 @@ def test_form_hides_every_setting_behind_one_button():
 
 @pytest.mark.parametrize("form, expected", [
     # an unticked checkbox is simply absent from a post
-    ({}, {**DEFAULTS, "only_entered": False, "include_dropout": False}),
+    ({}, {**DEFAULTS, "only_entered": False, "include_dropout": False, "include_spent_medium": False}),
     ({"metric": ["growth_rate"], "rate_method": ["baranyi"], "rate_window": ["7"], "spike_factor": ["50"],
       "conditions": [" S1 "], "only_entered": ["1"],
       "include_low_quality": ["1"], "include_dropout": ["1"], "no_growth_alpha": ["0.01"],
@@ -189,12 +189,13 @@ def test_form_hides_every_setting_behind_one_button():
      {"metric": "growth_rate", "rate_method": "baranyi", "rate_window": 7, "spike_factor": 50.0, "conditions": "S1",
       "only_entered": True, "include_low_quality": True, "include_absent": False,
       "correction": "bh", "absence_threshold": 1.0, "include_dropout": True, "include_non_batch": False,
+      "include_spent_medium": False,
       "no_growth_alpha": 0.01, "no_growth_factor": 4.0, "exclude_studies": "SMGDB00000008", "merge_arcs": True,
       "min_studies": 2, "merge_genera": True, "max_adjusted_p": None, "report_rates": False,
           "steady_check": False, "derivation": "replicate",
           "capacity_max_fall": DEFAULTS["capacity_max_fall"], "technique": "fc"}),
     ({"metric": ["nonsense"], "spike_factor": ["not a number"]},
-     {**DEFAULTS, "only_entered": False, "include_dropout": False}),
+     {**DEFAULTS, "only_entered": False, "include_dropout": False, "include_spent_medium": False}),
 ])
 def test_settings_fall_back_to_defaults(form, expected):
     assert parse_settings(form) == expected

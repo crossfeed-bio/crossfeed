@@ -269,6 +269,7 @@ def test_the_page_and_the_command_line_start_from_the_same_defaults():
            # `--derivation` parses to None, meaning "not given", so gLV mode can tell a reader's own
            # choice from one it filled in; what must match the page is the value a run resolves to
            # (2026-10-10). `_derive` does this resolution.
+           "include_spent_medium": not a.no_spent_medium,
            "derivation": a.derivation if a.derivation is not None else gui.DEFAULTS["derivation"]}
     assert a.derivation is None, "the flag carries no default of its own; the page's is the one default"
     assert set(cli) == set(gui.DEFAULTS)
@@ -889,12 +890,15 @@ def test_the_page_and_the_command_line_mean_the_same_by_glv_mode():
     from grownet.gui import DEFAULTS, glv_mode
     applied = glv_mode(dict(DEFAULTS))
     assert applied["report_rates"] is True and applied["include_dropout"] is False
+    # and the spent-medium comparison, which is no gLV coefficient either: the actor is not in the vessel,
+    # so there is no abundance for a coefficient to multiply (#360)
+    assert applied["include_spent_medium"] is False
     # the two Karoline named, the metric the coefficients of #119 need, and the derivation that fits a
     # coefficient rather than dividing a difference of two rates by one partner mean (2026-10-10);
     # nothing else moves
     assert {k: v for k, v in applied.items() if DEFAULTS[k] != v} == {
-        "report_rates": True, "include_dropout": False, "metric": "growth_rate",
-        "derivation": "integrated"}
+        "report_rates": True, "include_dropout": False, "include_spent_medium": False,
+        "metric": "growth_rate", "derivation": "integrated"}
     # and pressing it again puts every one of them back, the derivation included
     assert glv_mode(applied, on=False) == dict(DEFAULTS)
 
@@ -1076,6 +1080,7 @@ def test_every_derive_path_records_the_same_settings_and_follows_the_steady_chec
              "--absence-threshold": ("absence_threshold", "2.5"),
              "--include-low-quality": ("include_low_quality", None),
              "--correction": ("correction", "by"), "--no-dropout": ("include_dropout", None),
+             "--no-spent-medium": ("include_spent_medium", None),
              "--include-non-batch": ("include_non_batch", None),
              "--no-growth-alpha": ("no_growth_alpha", "0.01"),
              "--no-growth-factor": ("no_growth_factor", "2"),
@@ -1109,7 +1114,7 @@ def test_every_derive_path_records_the_same_settings_and_follows_the_steady_chec
     wired = {key for key, _ in flags.values()}
     unreachable = sorted(k for k in DEFAULTS if k not in wired)
     assert not unreachable, f"these page settings no command-line flag sets: {unreachable}"
-    assert len(wired) == len(DEFAULTS) == 24, (          # 24 with Technique (#292)
+    assert len(wired) == len(DEFAULTS) == 25, (          # 25 with the spent-media setting (#360)
         f"the page has {len(DEFAULTS)} settings and this test wires {len(wired)}: a new one needs a case")
 
 

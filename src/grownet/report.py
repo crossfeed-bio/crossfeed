@@ -15,6 +15,7 @@ from .adapter import about_a_pair, condensed
 from .derive import CULTURE_NONE
 from .help import SETTINGS
 from .mgrowthdb import MGROWTHDB_API, NO_DATABASE_VERSION
+from .model import SPENT_MEDIUM
 from .rates import doubling_time, time_unit
 
 
@@ -146,8 +147,12 @@ def _edge_line(net, e) -> str:
     if e.supporting_pairs:
         parts.append(f"{e.supporting_pairs} supporting pair(s): {'; '.join(e.merged_pairs)}")
     else:
-        parts.append(f"replicates {e.n_with if e.n_with is not None else '?'} with / "
-                     f"{e.n_without if e.n_without is not None else '?'} without")
+        # "with / without" is the partner present or absent; on a spent-medium arc both sides hold the
+        # same one organism and what differs is the medium, so the sides are named for what they are
+        sides = ("in the spent medium", "in the plain medium") if e.evidence == SPENT_MEDIUM \
+            else ("with", "without")
+        parts.append(f"replicates {e.n_with if e.n_with is not None else '?'} {sides[0]} / "
+                     f"{e.n_without if e.n_without is not None else '?'} {sides[1]}")
     # the q-value under its own name, and `significance` under its own. This printed `significance`,
     # which is -log10(q), labelled "adjusted p": a reader screening the report for "adjusted p < 0.05"
     # therefore discarded every strongly supported arc and kept the ones with q near 1, since the label
@@ -193,7 +198,11 @@ def _edge_line(net, e) -> str:
         # where the pair is fitted, and gives the ratio it does imply rather than leaving it to be
         # computed and doubted.
         fitted = e.method and "integrated" in e.method
-        line = (f"{name[e.target]} at {e.metric_with:.4g} with / {e.metric_without:.4g} without "
+        # "with / without" is the partner present or absent, which a spent-medium arc does not compare:
+        # there the two sides are the spent medium and the plain one, and the partner is in neither (#360)
+        line = (f"{name[e.target]} at {e.metric_with:.4g} in the spent medium / {e.metric_without:.4g} "
+                f"in the plain medium ({e.metric})" if e.evidence == SPENT_MEDIUM else
+                f"{name[e.target]} at {e.metric_with:.4g} with / {e.metric_without:.4g} without "
                 f"({e.metric})")
         if fitted:
             implied = (math.log2(e.metric_with / e.metric_without)
@@ -212,6 +221,19 @@ def _edge_line(net, e) -> str:
     parts.append("study " + " ".join(e.study_ids))
     if e.evidence == "dropout":
         parts.append("drop-out community, possibly indirect")
+    if e.evidence == SPENT_MEDIUM:
+        # the design in words, so a reader of the report knows what was compared with what without
+        # opening the network file: the donor, the recipient, the carbon source (in the medium above) and
+        # the control, which is the second experiment listed (#360)
+        parts.append(f"spent medium: {name[e.target]} in the cell-free supernatant of {name[e.source]}, "
+                     f"against {name[e.target]} in the plain medium on the same carbon source")
+        if e.experiments:
+            parts.append("experiment " + e.experiments[0]
+                         + (", control " + ", ".join(e.experiments[1:]) if len(e.experiments) > 1
+                            else ", no control experiment recorded"))
+        parts.append(f"supernatant collected {e.collection_time}" if e.collection_time
+                     and e.collection_time != "unrecorded" else
+                     "the study records no collection time for the supernatant")
     parts += [f"low quality: {q}" for q in e.quality] + [f"caution: {c}" for c in e.cautions]
     parts += list(e.notes)
     return "  - " + "; ".join(parts)
