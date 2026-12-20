@@ -28,7 +28,7 @@ from statistics import mean, median
 from . import media as media_rules
 from . import rates
 from . import selection as selecting
-from .adapter import UNREAD, culture_trace_replicates, replicates_for_experiment
+from .adapter import CULTURE_TECHNIQUES, UNREAD, culture_trace_replicates, replicates_for_experiment
 from .growth import (
     SPIKE_FACTOR,
     GrowthCurve,
@@ -90,6 +90,14 @@ NON_BATCH = "non_batch"
 # a continuous culture compared on a metric that suits it: shown, with the mode named (Karoline, 2026-10-03)
 CONTINUOUS_CULTURE = "continuous_culture"
 BATCH = "batch"           # the only cultivation mode derived by default (Karoline, #42)
+# A comparison whose curves are a whole-culture proxy and not a per-strain count says so, which is the last
+# clause of Karoline's decision of 2026-12-20: "allow culture-level OD for this comparison only, only for
+# the area-under-the-curve or maximum metric, never for a growth rate or a carrying capacity, and flag each
+# such arc so a reader sees the proxy" (#357). It is a caution and not a quality flag: a quality flag is
+# hidden by default and never read as an absence, and these are the arcs the spent-medium feature exists to
+# report, so hiding them would answer her request by withholding its result. The arc keeps its status, is
+# drawn, and says what it rests on.
+CULTURE_LEVEL_PROXY = "culture_level_proxy"
 
 
 def cultivation(exp: dict) -> str:
@@ -130,6 +138,18 @@ ZERO_AT_START = "zero_at_start"
 # a single replicate on one side: no spread) cannot be judged by it; it is kept and says so (Karoline,
 # 2026-09-30: "Keep them, labeled untested")
 UNTESTED = "untested"
+
+
+def culture_proxy_cautions(curves) -> list:
+    """[CULTURE_LEVEL_PROXY] where a curve compared is a culture-level proxy, else [].
+
+    A culture-level plate count or flow cytometry count is a count of the one strain in the vessel, so it
+    carries no caution; optical density is a proxy for it (`adapter.RATIO_TECHNIQUES`). The curve itself
+    says which it is, so this reads the curves and not the study's metadata.
+    """
+    taken = {(c.technique or "").removeprefix("culture-level ") for c in curves
+             if c is not None and (c.technique or "").startswith("culture-level ")}
+    return [CULTURE_LEVEL_PROXY] if taken - set(CULTURE_TECHNIQUES) else []
 
 
 def zero_start_cautions(zero_start, outcome: str) -> list:
