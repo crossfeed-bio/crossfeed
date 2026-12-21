@@ -20,6 +20,11 @@ content.
 
 ### Added
 
+- **No `culture_level_proxy` caution** (#371). An arc built on a whole-culture optical density carried one
+  while this release was being built. The arc's `technique` field already names what the curves were, and
+  only a spent-medium comparison reads such a curve at all, so the caution said again what two other fields
+  said: it is gone, and the report names the technique on a spent-medium arc instead.
+
 - **A setting for the spent-media experiments** (#360), on the page and as `--no-spent-medium`, on by
   default and beside the drop-out one under a new heading in Advanced settings, "Which comparisons the
   replicate derivation includes". The gLV mode button unticks it: a spent-medium arc is no gLV coefficient,
@@ -41,8 +46,8 @@ content.
 - **A culture-level optical density may be compared as a ratio** (#357), for the spent-medium comparison
   and nothing else: the rate and the carrying capacity still refuse it, because a rate depends on the
   proxy's linearity and a plateau is read where a proxy is least likely to be proportional to cell number.
-  An arc whose curves are such a proxy carries the caution `culture_level_proxy`, so a reader sees what it
-  rests on. The arcs themselves come next; this change reads the curves and derives nothing.
+  An arc whose curves are such a proxy says which proxy in its `technique` field, and the report names it.
+  The arcs themselves come next; this change reads the curves and derives nothing.
 
 ### Changed
 

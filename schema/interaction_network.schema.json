@@ -368,8 +368,7 @@
               "untested",
               "continuous_culture",
               "window_partial",
-              "rate_unchecked",
-              "culture_level_proxy"
+              "rate_unchecked"
             ]
           }
         },

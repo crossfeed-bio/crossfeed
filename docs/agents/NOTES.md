@@ -15,6 +15,12 @@ Rules for this file:
 
 ## Current state
 
+- 2026-12-21: **`culture_level_proxy` is gone** (#371), on Karoline's word, three days after she asked for
+  the flag that became it. Worth keeping in mind for the next flag: she asked for a reader to see the
+  proxy, and the first answer was a new value in an enum; the field that already carried the fact,
+  `technique` (her own request on #305), was the better answer. Check what an arc already says before
+  adding a value a reader has to learn.
+
 - 2026-12-20: **the spent-media setting is in** (#360, the last build task of #354). `include_spent_medium`
   on the page and `--no-spent-medium` on the command line, on by default, passed through
   `ReplicateDeriver(spent_medium=...)` and `derive_interactions`. gLV mode unticks it beside the drop-out
@@ -81,10 +87,10 @@ Rules for this file:
   `adapter.RATIO_TECHNIQUES` adds "od" to the culture-level techniques and `ratio_trace_replicates` reads
   it; the rate path still asks for `CULTURE_TECHNIQUES` (counts only) and the capacity path still refuses
   every culture-level curve, both untouched, and the tests that pin Karoline's "Counts only" still pass as
-  they stand. An arc on such curves carries the new caution `culture_level_proxy` (`derive`,
-  `culture_proxy_cautions`), which is a caution and not a quality flag on purpose: a quality flag is hidden
-  by default, and these are the arcs the feature exists to report. Adding the value touched `model.CAUTIONS`,
-  the generated schema, the help and the legend, which their own tests enforce.
+  they stand. An arc on such curves carried the caution `culture_level_proxy` until 2026-12-21, when
+  Karoline removed it (#371): only a spent-medium comparison reads such a curve, and the arc's `technique`
+  field already names what the curves were, so the caution repeated two other fields. The report names the
+  technique on a spent-medium arc instead.
   **Live, over SMGDB00000024**: the rate path reads 0 curves of that study, the ratio path reads 719, all
   optical density. **Lengths differ and #358 must handle it**: 135 monoculture and 395 spent curves run 17
   points over 48 h, 45 monoculture curves have 3 points, and 144 spent curves (48 of the 180 experiments)

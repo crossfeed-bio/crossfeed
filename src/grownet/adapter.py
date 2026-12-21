@@ -185,8 +185,8 @@ CULTURE_TECHNIQUES = ("plates", "fc")
 # saturates, and a plateau is read exactly where a culture-level proxy is least likely to be proportional
 # to cell number. A ratio of the same proxy on both sides is a different quantity: the recipient grown in a
 # spent medium against the same organism grown in the plain one, both read as optical density in the same
-# vessel, so the proxy's scale cancels. It is a proxy either way, which is why every arc built on one says
-# so (`derive.CULTURE_LEVEL_PROXY`).
+# vessel, so the proxy's scale cancels. It is a proxy either way, and the arc's `technique` field says
+# which proxy, which Karoline ruled is enough on 2026-12-21 (#371): no caution of its own.
 RATIO_TECHNIQUES = CULTURE_TECHNIQUES + ("od",)
 # how each is named where a reader meets it
 CULTURE_WORDS = {"plates": "plates", "fc": "flow cytometry", "od": "optical density"}

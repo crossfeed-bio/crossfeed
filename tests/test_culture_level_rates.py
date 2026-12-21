@@ -324,20 +324,15 @@ def test_the_curve_a_ratio_reads_serves_the_area_under_the_curve_and_the_maximum
     assert features["max"] == 0.4
 
 
-def test_an_arc_on_such_a_curve_says_it_rests_on_a_proxy():
-    """Karoline's last clause: "flag each such arc so a reader sees the proxy". A culture-level count is a
-    count of the one strain in the vessel and carries no caution; optical density is a proxy for it. The
-    caution is read from the curves themselves, so a curve cannot be compared without carrying its mark."""
+def test_the_curves_say_which_proxy_they_are_and_no_caution_repeats_it():
+    """Karoline asked on 2026-12-20 that a reader see the proxy, and on 2026-12-21 that it be the
+    `technique` field and not a caution of its own: "We have an attribute already that lists the
+    technique". So the curve carries the technique, the arc's field is built from it (the arc itself is
+    checked in `tests/test_spent_arcs.py`), and no caution names the proxy."""
     from grownet.growth import GrowthCurve
     from grownet.model import CAUTIONS
 
-    def curve(technique):
-        return GrowthCurve(STRAIN, (0.0, 1.0), (0.1, 0.2), "h", "OD600", technique)
-
-    assert derive.culture_proxy_cautions([curve("culture-level od")]) == ["culture_level_proxy"]
-    assert derive.culture_proxy_cautions([curve("culture-level od"), curve("qpcr")]) == \
-        ["culture_level_proxy"]
-    assert derive.culture_proxy_cautions([curve("culture-level fc"), curve("qpcr")]) == []
-    assert derive.culture_proxy_cautions([curve("qpcr"), None]) == []
-    # a value a reader can meet is a value the format, the help and the legend name (their own tests)
-    assert derive.CULTURE_LEVEL_PROXY in CAUTIONS
+    curve = GrowthCurve(STRAIN, (0.0, 1.0), (0.1, 0.2), "h", "OD600", "culture-level od")
+    assert curve.technique == "culture-level od"
+    assert not hasattr(derive, "culture_proxy_cautions")
+    assert [c for c in CAUTIONS if "proxy" in c or "culture_level" in c] == []

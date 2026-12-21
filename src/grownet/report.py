@@ -231,6 +231,9 @@ def _edge_line(net, e) -> str:
             parts.append("experiment " + e.experiments[0]
                          + (", control " + ", ".join(e.experiments[1:]) if len(e.experiments) > 1
                             else ", no control experiment recorded"))
+        # what the curves were, which was a caution of its own until 2026-12-21 and is this field now
+        if e.technique:
+            parts.append(f"both sides measured by {e.technique}")
         parts.append(f"supernatant collected {e.collection_time}" if e.collection_time
                      and e.collection_time != "unrecorded" else
                      "the study records no collection time for the supernatant")
