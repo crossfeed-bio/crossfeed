@@ -78,7 +78,7 @@ def test_one_arc_per_carbon_source_with_the_ratio_computed_by_hand():
     log2 2 = +1; on 2'-fucosyllactose it is the other way round, so log2 (1/2) = -1. Each arc names its own
     medium, so the two are not pooled into one."""
     records, skipped = _derive()
-    arcs = {r["medium"]: r for r in records if r["evidence"] == "spent_medium"}
+    arcs = {r["medium"]: r for r in records if r["evidence"] == ["spent_medium"]}
     assert len(arcs) == 2, [r["condition"] for r in records]
     by_condition = {r["condition"]: r for r in arcs.values()}
     assert math.isclose(by_condition["I1_in_JCM1254_LAC"]["strength"], 1.0)
@@ -115,7 +115,7 @@ def test_a_recipient_in_its_own_supernatant_gives_no_arc_and_says_why():
 
 def test_the_setting_leaves_them_out_and_says_so():
     records, skipped = _derive(spent_medium=False)
-    assert not any(r["evidence"] == "spent_medium" for r in records)
+    assert not any("spent_medium" in r["evidence"] for r in records)
     assert any("spent-medium designs switched off" in why for _, why in skipped)
 
 
@@ -123,7 +123,7 @@ def test_a_growth_rate_metric_derives_no_spent_medium_arc():
     """Karoline allowed the area under the curve and the maximum alone: a rate from a culture-level proxy
     is the thing #140 refused, and the ratio does not make it readable."""
     records, skipped = _derive(method="growth_rate:easylinear:5")
-    assert not any(r["evidence"] == "spent_medium" for r in records)
+    assert not any("spent_medium" in r["evidence"] for r in records)
     assert any("a spent-medium comparison is derived on auc or max" in why for _, why in skipped)
 
 
@@ -154,9 +154,9 @@ def test_the_setting_removes_exactly_the_spent_medium_arcs_and_nothing_else():
     other arcs of the same run are untouched, down to every field."""
     with_them, _ = _derive()
     without, skipped = _derive(spent_medium=False)
-    assert [r for r in with_them if r["evidence"] == "spent_medium"], "the fixture derives some"
-    assert not [r for r in without if r["evidence"] == "spent_medium"]
-    others = [r for r in with_them if r["evidence"] != "spent_medium"]
+    assert [r for r in with_them if r["evidence"] == ["spent_medium"]], "the fixture derives some"
+    assert not [r for r in without if "spent_medium" in r["evidence"]]
+    others = [r for r in with_them if "spent_medium" not in r["evidence"]]
     assert without == others, "an arc of another design changed with the setting"
     assert any("spent-medium designs switched off" in why for _, why in skipped)
 

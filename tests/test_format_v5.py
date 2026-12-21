@@ -78,7 +78,7 @@ def test_a_dropout_arc_records_the_technique_of_its_target():
     from grownet.derive import interactions_from_replicates
     client, study, exps = _dropout_study()
     records, _ = interactions_from_replicates(client, study, exps)
-    assert records and {r["evidence"] for r in records} == {"dropout"}
+    assert records and {tuple(r["evidence"]) for r in records} == {("dropout",)}
     assert {r["technique"] for r in records} == {"qpcr"}
 
 

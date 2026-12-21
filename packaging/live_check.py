@@ -106,7 +106,7 @@ def arc_problems(e, derivation: str, k: float | None = None, names: dict | None 
     """What is wrong with one arc, as sentences naming it; [] when nothing is."""
     names = names or {}
     where = (f"{names.get(e.source, e.source)} -> {names.get(e.target, e.target)} "
-             f"({e.evidence}, {e.outcome}, {e.medium or e.condition})")
+             f"({'; '.join(e.evidence)}, {e.outcome}, {e.medium or e.condition})")
     out = []
     # `technique` from /v5 on: every arc says how its target was measured, "unrecorded" where mGrowthDB
     # names nothing, so an empty one is a writer that forgot it (found in review)
@@ -123,7 +123,7 @@ def arc_problems(e, derivation: str, k: float | None = None, names: dict | None 
         # an arc with no spread is undetermined (status None) and has no test; any other has one
         if e.status is not None:
             missing += _have(e, "sd", "q_value", "p_value")
-    if e.evidence == "biculture" and e.status != "absent" and e.outcome not in CENSORED:
+    if "biculture" in e.evidence and e.status != "absent" and e.outcome not in CENSORED:
         missing += _have(e, "partner_abundance")
     if missing:
         out.append(f"{where}: missing {', '.join(sorted(set(missing)))}")
@@ -298,8 +298,10 @@ def _older_part(name: str, schema: str, part: str, doc, current, manifest: dict,
                            if left_out else ""))
     # and the arcs it does hold are all nameable: one with an evidence value those readers refuse makes
     # the whole file invalid to them, whatever the count says (#359)
-    unnameable = sorted({e.get("evidence") for e in doc.get("edges", [])
-                         if e.get("evidence") in {a.evidence for a in left_out}})
+    import publish_all
+    known = publish_all.LEGACY_EVIDENCE.get(schema) or ()
+    unnameable = sorted({str(e.get("evidence")) for e in doc.get("edges", [])
+                         if e.get("evidence") is not None and e.get("evidence") not in known})
     if unnameable:
         problems.append(f"{label}: holds arcs with evidence {', '.join(unnameable)}, which readers of "
                         f"{schema} refuse the whole file over")

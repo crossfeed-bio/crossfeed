@@ -485,7 +485,7 @@ def _arc_rows(net, edges) -> str:
     rows = []
     for e in edges:
         # flags and cautions as quiet pills; free-text notes as plain text after them
-        pills = [*(["drop-out community, possibly indirect"] if e.evidence == "dropout" else []),
+        pills = [*(["drop-out community, possibly indirect"] if "dropout" in e.evidence else []),
                  *(f"low quality: {q.replace('_', ' ')}" for q in e.quality),
                  *(f"caution: {c.replace('_', ' ')}" for c in e.cautions)]
         remarks = "".join(f"<span class=\"pill\">{_esc(p)}</span>" for p in pills) + _esc("; ".join(e.notes))

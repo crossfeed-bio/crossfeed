@@ -110,7 +110,7 @@ def test_replicate_comparison_carries_uncertainty_onto_every_edge():
     assert ba["se"] == pytest.approx(SPREAD / math.sqrt(2), abs=1e-4)
     assert (ba["n_with"], ba["n_without"]) == (2, 2)
     assert ba["outcome"] == "quantified" and ba["metric"] == "auc"
-    assert ba["evidence"] == "biculture" and ba["quality"] == []
+    assert ba["evidence"] == ["biculture"] and ba["quality"] == []
     # no spike note, and what each side started at, which every replicate-form arc says (#297); not pinned
     # as the only note, which would forbid the next one (Craig's agent)
     assert not any("spike" in n for n in ba["notes"])
@@ -385,7 +385,7 @@ def test_a_dropout_design_gives_the_hand_computed_arcs():
     assert arcs[(B, A)]["strength"] == pytest.approx(0.0) and arcs[(B, A)]["sd"] == pytest.approx(1.0)
     assert arcs[(B, C)]["strength"] == pytest.approx(-2.0)      # log2 10, 20 against log2 40, 80
     for (source, _), arc in arcs.items():
-        assert arc["evidence"] == "dropout" and arc["community"] == sorted([_gs(A), _gs(B), _gs(C)])
+        assert arc["evidence"] == ["dropout"] and arc["community"] == sorted([_gs(A), _gs(B), _gs(C)])
         assert arc["quality"] == [] and arc["cautions"] == ["two_replicates"]
         drop = "without C" if source == C else "without B"
         assert arc["condition"] == drop and arc["experiments"] == ["E_full", "E_" + drop]
@@ -402,7 +402,7 @@ def test_dropout_arcs_share_the_absence_rule_and_the_network_contract():
     assert status == {(C, A): "present", (B, A): "absent", (C, B): "absent", (B, C): "present"}
     net = records_to_network(edges)
     assert net.validate() == []
-    assert all(e.evidence == "dropout" and e.experiments for e in net.edges)
+    assert all(e.evidence == ("dropout",) and e.experiments for e in net.edges)
 
 
 def test_full_community_experiments_under_identical_conditions_are_pooled():
@@ -446,8 +446,8 @@ def test_dropout_designs_can_be_switched_off():
     client.curves.update(mono[0].curves)
     with_dropout, _ = interactions_from_replicates(client, study, exps + mono[2])
     without, skipped = interactions_from_replicates(client, study, exps + mono[2], dropout=False)
-    assert {r["evidence"] for r in with_dropout} == {"biculture", "dropout"}
-    assert [r for r in with_dropout if r["evidence"] == "biculture"] == without
+    assert {tuple(r["evidence"]) for r in with_dropout} == {("biculture",), ("dropout",)}
+    assert [r for r in with_dropout if r["evidence"] == ["biculture"]] == without
     assert any("drop-out designs switched off" in reason for _, reason in skipped)
 
 
@@ -816,7 +816,10 @@ def test_arcs_whose_signs_disagree_are_not_merged():
 def test_an_absent_arc_stays_separate_and_a_drop_out_makes_the_merge_possibly_indirect():
     edges, _ = merge_parallel([_arc(1.0), _arc(2.0, evidence="dropout"), _arc(0.1, status="absent")])
     merged = [e for e in edges if e.get("merged_arcs")]
-    assert len(edges) == 2 and merged[0]["strength"] == 1.5 and merged[0]["evidence"] == "dropout"
+    # the merged arc keeps every kind it rests on, in EVIDENCE order (Karoline, 2026-12-21): it had
+    # named the drop-out alone, and a reader was never told the co-culture arc was in there too
+    assert len(edges) == 2 and merged[0]["strength"] == 1.5
+    assert merged[0]["evidence"] == ["biculture", "dropout"]
     assert any(e["status"] == "absent" and not e.get("merged_arcs") for e in edges)
 
 

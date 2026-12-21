@@ -15,6 +15,28 @@ Rules for this file:
 
 ## Current state
 
+- 2026-12-21: **`evidence` is a list and the format is `/v7`** (#367, Karoline's decision of that day).
+  `model.as_evidence` normalizes anything into the tuple the field holds, in `EVIDENCE` order, and is the
+  one place that reads an older file's single value; `derive._record` wraps a caller's one value, so the
+  record builders in `interaction`, `integrated` and `subcommunity` did not all have to change (two did,
+  because they build their records by hand). The merge is now a union.
+  **Where a port like this bites**: `e.evidence == "dropout"` ports to membership in most places and to
+  `== ("dropout",)` in a few, and the difference matters. `report.opposed_designs` sets a pure co-culture
+  arc against a pure drop-out arc, so a merged arc holding both belongs to NEITHER side (it is one
+  measurement over both); the report's spent-medium design sentence and its "in the spent medium / in the
+  plain medium" wording are for an arc resting on a supernatant ALONE; the matrix and the drop-out pill
+  are membership, since what matters there is whether a supernatant or a community is in it at all.
+  The viewer reads a list or an older file's bare string (`evidenceOf`), and `test_legend`'s parity test
+  now extracts those helpers and carries a TWO-kind arc: with one kind the two writers' joins ("; "
+  against " ") are the same string and the test could not see them disagree.
+  **Merging across evidence stays** (her word the same day, asked whether such pairs should merge at all:
+  "Keep merging"), so #367 is settled in both halves and closed. A pair measured both ways is one arc
+  whose strength is the median over measurements with different controls, and its list says so.
+  **Live, 2026-12-21, the whole of mGrowthDB merged**: 323 arcs, 2 of them `["biculture", "dropout"]`,
+  which before this said `dropout` alone. The `/v3`, `/v4` and `/v5` files hold 233 arcs each (90
+  spent-medium arcs left out) with those 2 written as `dropout`; `/v6` holds all 323. Every older file
+  validates and holds a string.
+
 - 2026-12-21: **`culture_level_proxy` is gone** (#371), on Karoline's word, three days after she asked for
   the flag that became it. Worth keeping in mind for the next flag: she asked for a reader to see the
   proxy, and the first answer was a new value in an enum; the field that already carried the fact,

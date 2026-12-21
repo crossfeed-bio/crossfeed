@@ -13,6 +13,7 @@
   "properties": {
     "schema": {
       "enum": [
+        "grownet.interaction_network/v7",
         "grownet.interaction_network/v6",
         "grownet.interaction_network/v5",
         "grownet.interaction_network/v4",
@@ -342,13 +343,18 @@
           }
         },
         "evidence": {
-          "enum": [
-            "biculture",
-            "dropout",
-            "steady_state",
-            "spent_medium",
-            null
-          ]
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "enum": [
+              "biculture",
+              "dropout",
+              "steady_state",
+              "spent_medium"
+            ]
+          }
         },
         "community": {
           "type": "array",

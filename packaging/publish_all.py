@@ -16,6 +16,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from grownet import model
 from grownet.gui import DEFAULTS, run_query
 from grownet.mgrowthdb import MGrowthDBClient
 from grownet.published import FILE, MAX_AGE, RELEASE_TAG, TIMEOUT, URL, _identity, to_payload
@@ -67,9 +68,15 @@ LEGACY_META = {"grownet.interaction_network/v3": {
     "provisional", "absence", "statistics", "query", "species", "studies", "errors", "complete", "study_id",
     "settings", "build", "slice", "selection", "no_growth", "filters", "hidden", "merge", "genus", "data",
     "growth_rates"},
-    # /v6 (#359) adds one edge field, the collection time, and no meta key: the same set again, this
-    # version's, for when the format moves on past it
+    # /v6 (#359) adds one edge field, the collection time, and no meta key: the same set again
     "grownet.interaction_network/v6": {
+    "tool", "tool_version", "project", "settings_not_used", "derived_on", "derived_at", "source_db",
+    "provisional", "absence", "statistics", "query", "species", "studies", "errors", "complete", "study_id",
+    "settings", "build", "slice", "selection", "no_growth", "filters", "hidden", "merge", "genus", "data",
+    "growth_rates"},
+    # /v7 (#367) changes what one edge field holds and adds no meta key: the same set again, this
+    # version's, for when the format moves on past it
+    "grownet.interaction_network/v7": {
     "tool", "tool_version", "project", "settings_not_used", "derived_on", "derived_at", "source_db",
     "provisional", "absence", "statistics", "query", "species", "studies", "errors", "complete", "study_id",
     "settings", "build", "slice", "selection", "no_growth", "filters", "hidden", "merge", "genus", "data",
@@ -85,8 +92,10 @@ LEGACY_EVIDENCE = {"grownet.interaction_network/v3": ("biculture", "dropout"),
                    "grownet.interaction_network/v4": ("biculture", "dropout"),
                    # 0.6.0 reads /v5 and added steady_state in the same release (#305)
                    "grownet.interaction_network/v5": ("biculture", "dropout", "steady_state"),
-                   # this version's, for when the format moves on past /v6
                    "grownet.interaction_network/v6": ("biculture", "dropout", "steady_state",
+                                                      "spent_medium"),
+                   # this version's, for when the format moves on past /v7
+                   "grownet.interaction_network/v7": ("biculture", "dropout", "steady_state",
                                                       "spent_medium")}
 
 
@@ -99,13 +108,34 @@ LEGACY_EVIDENCE = {"grownet.interaction_network/v3": ("biculture", "dropout"),
 READERS = {"grownet.interaction_network/v3": {"format": "grownet.all_result/v1", "derivation": "replicate"},
            "grownet.interaction_network/v4": {"format": "grownet.all_result/v1", "derivation": "replicate"},
            "grownet.interaction_network/v5": {"format": "grownet.all_result/v1", "derivation": "replicate"},
-           # the /v6 entry is this version's, for when the format moves on again
-           "grownet.interaction_network/v6": {"format": "grownet.all_result/v1", "derivation": "replicate"}}
+           "grownet.interaction_network/v6": {"format": "grownet.all_result/v1", "derivation": "replicate"},
+           # the /v7 entry is this version's, for when the format moves on again
+           "grownet.interaction_network/v7": {"format": "grownet.all_result/v1", "derivation": "replicate"}}
 
 
 def _nameable(edge: dict, known) -> bool:
-    """Whether a format whose readers know `known` evidence values can name this arc."""
-    return edge.get("evidence") is None or edge["evidence"] in known
+    """Whether a format whose readers know `known` evidence values can name this arc.
+
+    EVERY kind the arc rests on has to be one they know, not just the one `legacy_evidence` would write
+    down: an arc both compared in co-culture and measured in a supernatant collapses to "biculture" for
+    them, and serving it that way would tell a reader of the older file that it rests on a co-culture
+    alone (#367).
+    """
+    values = model.as_evidence(edge.get("evidence"))
+    return all(v in known for v in values)
+
+
+def legacy_evidence(values) -> str | None:
+    """The one value a format before /v7 holds, from the list /v7 holds: the rule those files were written
+    by, which is `dropout` where the arc rests on a drop-out comparison and otherwise the first kind.
+
+    Its merge rule, read back: a merged arc took DROPOUT if any arc merged into it was a drop-out arc,
+    else the first arc's value. So an older file says exactly what it said before /v7 (#367).
+    """
+    values = model.as_evidence(values)
+    if not values:
+        return None
+    return "dropout" if "dropout" in values else values[0]
 
 
 def left_out_for(edges, legacy_schema: str) -> list:
@@ -166,6 +196,11 @@ def legacy_payload(payload: dict, legacy_schema: str = LEGACY["schema"]) -> dict
                             for item in network.get(key, [])]
         if known is not None:
             network["edges"] = [e for e in network["edges"] if _nameable(e, known)]
+        # and the field itself goes back to the one value those readers' schema declares: a list where
+        # they expect a string is refused by every one of them, whatever its values (#367)
+        for e in network["edges"]:
+            if "evidence" in e:
+                e["evidence"] = legacy_evidence(e.get("evidence"))
     strip(out.get("network"))
     strip(out.get("absent"))
     # and the meta keys that format does not declare, which an installed copy's `validate` would otherwise
@@ -395,7 +430,7 @@ def main(out: str, notes: str | None = None, previous=previous_arcs) -> int:
         # file holds, and the run log is where that is seen on the day it starts happening (#359)
         dropped = left_out_for(payload["network"]["edges"], schema)
         if dropped:
-            kinds = ", ".join(sorted({e["evidence"] for e in dropped}))
+            kinds = ", ".join(sorted({v for e in dropped for v in model.as_evidence(e["evidence"])}))
             older.append(f"{file_for(schema)}: {len(dropped)} arc(s) left out, evidence {kinds}, "
                          f"which readers of {schema} do not know")
     (folder / NETWORK).write_text(net.to_json() + "\n", encoding="utf-8")

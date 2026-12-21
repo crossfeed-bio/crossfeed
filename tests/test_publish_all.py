@@ -375,7 +375,7 @@ def test_main_publishes_a_run_the_floor_allows_and_the_notes_are_not_an_asset(tm
     out = tmp_path / "out"
     assert publish_all.main(str(out), str(tmp_path / "notes.md"), previous=lambda: None) == 0
     assert sorted(p.name for p in out.iterdir()) == sorted([FILE, publish_all.LEGACY["file"], "all_result.v4.json",
-                                                            "all_result.v5.json",
+                                                            "all_result.v5.json", "all_result.v6.json",
                                                             publish_all.NETWORK, publish_all.REPORT])
     assert "This run:" in (tmp_path / "notes.md").read_text(encoding="utf-8")
 
@@ -412,10 +412,10 @@ def test_the_older_format_is_published_beside_the_current_one(tmp_path, monkeypa
         FakeClient(), [], dict(publish_all.DEFAULTS), all_studies=True, published=False))
     out = tmp_path / "out"
     assert publish_all.main(str(out), None, previous=lambda: None) == 0
-    assert FILE == "all_result.v6.json"
+    assert FILE == "all_result.v7.json"
     current = json.loads((out / FILE).read_text(encoding="utf-8"))
     legacy = json.loads((out / "all_result.json").read_text(encoding="utf-8"))
-    assert current["network"]["schema"].endswith("/v6") and legacy["network"]["schema"].endswith("/v3")
+    assert current["network"]["schema"].endswith("/v7") and legacy["network"]["schema"].endswith("/v3")
     # the /v4 file, which installed 0.5.0 copies read (#305): the same arcs without `technique`, and served
     # by such a copy, its own SCHEMA and the derivation it asks for
     v4 = json.loads((out / "all_result.v4.json").read_text(encoding="utf-8"))
@@ -477,7 +477,8 @@ def test_every_older_format_from_v3_gets_its_own_file():
     # every older format get their file
     assert publish_all.older_formats(manifest) == ["grownet.interaction_network/v3",
                                                    "grownet.interaction_network/v4",
-                                                   "grownet.interaction_network/v5"]
+                                                   "grownet.interaction_network/v5",
+                                                   "grownet.interaction_network/v6"]
     assert publish_all.file_for("grownet.interaction_network/v3") == "all_result.json"
     assert publish_all.file_for("grownet.interaction_network/v4") == "all_result.v4.json"
     assert publish_all.file_for("grownet.interaction_network/v5") == "all_result.v5.json"

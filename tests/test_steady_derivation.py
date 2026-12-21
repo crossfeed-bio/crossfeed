@@ -52,7 +52,7 @@ def test_each_identified_coefficient_becomes_an_arc_with_its_strength_and_coeffi
     assert on_a["metric"] == "steady_state:subcommunities" and "chemostat" in on_a["condition"]
     # its own evidence: the coefficient is fitted to every community holding the pair, so it is effective, and
     # "biculture" (a direct mono against bi-culture comparison) was false of it (found in review)
-    assert on_a["cultivation_mode"] == "chemostat" and on_a["evidence"] == "steady_state"
+    assert on_a["cultivation_mode"] == "chemostat" and on_a["evidence"] == ["steady_state"]
     assert any("batch period" in n for n in on_a["notes"])               # where its row scale came from
 
 

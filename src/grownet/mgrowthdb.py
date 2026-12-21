@@ -35,7 +35,7 @@ from collections.abc import Iterable
 
 from . import __version__, tls
 from .brand import NAME
-from .model import Edge, InteractionNetwork, Node, Study
+from .model import Edge, InteractionNetwork, Node, Study, as_evidence
 
 MGROWTHDB_API = "https://mgrowthdb.gbiomed.kuleuven.be/api/v1"
 API_DOCS = "https://mgrowthdb.readthedocs.io/en/latest/api.html"
@@ -633,7 +633,7 @@ def records_to_network(records: Iterable[dict], meta: dict | None = None) -> Int
             strength=r.get("strength"), significance=r.get("significance"), q_value=r.get("q_value"),
             condition=r.get("condition", ""), method=r.get("method", ""),
             study_ids=tuple(st["id"] for st in studies) if r.get("studies") else (sid,),
-            evidence=r.get("evidence"), community=tuple(r.get("community", ())),
+            evidence=as_evidence(r.get("evidence")), community=tuple(r.get("community", ())),
             p_value=r.get("p_value"), weight=r.get("weight"), effect_over_sd=r.get("effect_over_sd"),
             status=r.get("status"), sd=r.get("sd"), se=r.get("se"),
             n_with=r.get("n_with"), n_without=r.get("n_without"),

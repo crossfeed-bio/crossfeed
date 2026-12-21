@@ -66,11 +66,11 @@ def _dropout_doc():
 def test_dropout_edge_round_trips_and_validates():
     from grownet.model import InteractionNetwork
     doc = _dropout_doc()
-    assert doc["edges"][0]["evidence"] == "dropout"
+    assert doc["edges"][0]["evidence"] == ("dropout",)   # a JSON array once written out
     assert list(doc["edges"][0]["community"]) == ["a", "b", "c"]
     assert validate_document(doc) == []
     edge = InteractionNetwork.from_dict(json.loads(json.dumps(doc))).edges[0]
-    assert edge.evidence == "dropout" and edge.community == ("a", "b", "c")
+    assert edge.evidence == ("dropout",) and edge.community == ("a", "b", "c")
 
 
 def test_unknown_evidence_rejected():
@@ -94,7 +94,7 @@ def test_document_without_the_new_fields_still_valid():
         del edge["evidence"], edge["community"]
     assert validate_document(doc) == []
     edge = InteractionNetwork.from_dict(doc).edges[0]
-    assert edge.evidence is None and edge.community == ()
+    assert edge.evidence == () and edge.community == ()
 
 
 # ---- cautions and experiments of origin (#47) -----------------------------------------------------
@@ -135,11 +135,13 @@ def test_a_document_from_the_previous_version_is_still_valid_and_named():
     does not know and derives live rather than failing on a field it cannot build (#121), and to v3 before
     0.3.0 shipped with the two optional fields of #155 item 1. A field addition moves the id whether or
     not the id it moves from was released; v2 never was. v4 came with 0.5.0, v5 adds the arc's
-    technique (#305), and v6 the collection time of a spent-medium arc's supernatant (#359)."""
+    technique (#305), v6 the collection time of a spent-medium arc's supernatant (#359), and v7
+    makes `evidence` a list, so a merged arc keeps every kind it rests on (#367)."""
     from grownet.model import KNOWN_SCHEMAS, PREVIOUS_SCHEMAS, SCHEMA
     from grownet.schema import validate_document
-    assert SCHEMA == "grownet.interaction_network/v6"
-    assert PREVIOUS_SCHEMAS == ("grownet.interaction_network/v5", "grownet.interaction_network/v4",
+    assert SCHEMA == "grownet.interaction_network/v7"
+    assert PREVIOUS_SCHEMAS == ("grownet.interaction_network/v6", "grownet.interaction_network/v5",
+                                "grownet.interaction_network/v4",
                                 "grownet.interaction_network/v3", "grownet.interaction_network/v2",
                                 "grownet.interaction_network/v1", "grownet.interaction_network/v0")
     assert KNOWN_SCHEMAS == (SCHEMA, *PREVIOUS_SCHEMAS)
