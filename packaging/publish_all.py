@@ -113,6 +113,32 @@ READERS = {"grownet.interaction_network/v3": {"format": "grownet.all_result/v1",
            "grownet.interaction_network/v7": {"format": "grownet.all_result/v1", "derivation": "replicate"}}
 
 
+def _drop_dangling(network: dict) -> None:
+    """Drop what the left-out arcs leave behind: a node no arc reaches, a study no arc cites.
+
+    A reader of an older format is served a network, not a record of this one. Leaving the rest in place
+    gave the /v3, /v4 and /v5 files of 2026-12-21 a study declared with zero citing arcs and seven nodes
+    with no edge, because every arc of SMGDB00000024 rests on a kind of evidence those readers do not
+    know: in Cytoscape that is seven floating nodes, and in the file's own counts a study that contributed
+    nothing a reader can see. The current format's file holds no such node and no such study, so this
+    keeps the older ones in the shape their readers already expect (found in review, 2026-12-21).
+
+    A node named by a surviving arc's `community` stays even with no edge of its own: that field holds
+    node ids, and a reader that resolves them would otherwise find them gone. This runs after the fields
+    that format does not declare are stripped, so a field it has no column for cannot keep a node alive:
+    by then nothing in the file names it.
+    """
+    reached, cited = set(), set()
+    for e in network.get("edges", []):
+        reached |= {e.get("source"), e.get("target")}
+        reached |= set(e.get("community") or ())
+        # `study_ids` is the field every format from /v3 declares; a record's own `study_id` is gone by
+        # here, stripped with every other field the format has no column for
+        cited |= set(e.get("study_ids") or ())
+    network["nodes"] = [n for n in network.get("nodes", []) if n.get("id") in reached]
+    network["studies"] = [s for s in network.get("studies", []) if s.get("id") in cited]
+
+
 def _nameable(edge: dict, known) -> bool:
     """Whether a format whose readers know `known` evidence values can name this arc.
 
@@ -196,6 +222,7 @@ def legacy_payload(payload: dict, legacy_schema: str = LEGACY["schema"]) -> dict
                             for item in network.get(key, [])]
         if known is not None:
             network["edges"] = [e for e in network["edges"] if _nameable(e, known)]
+            _drop_dangling(network)
         # and the field itself goes back to the one value those readers' schema declares: a list where
         # they expect a string is refused by every one of them, whatever its values (#367)
         for e in network["edges"]:
