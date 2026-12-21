@@ -172,10 +172,12 @@ SETTINGS = {
                    "replicate (the default) is the comparison the collaboration specified, a growth "
                    "property of the replicates with the partner against the replicates without it. It "
                    "needs only two measurements per set, so a sparsely sampled study still gives it "
-                   "something, and it is the only form that gives the two kinds of evidence a network "
+                   "something, and it is the only form that gives the three kinds of evidence a network "
                    "rests on besides a biculture: an arc from a community compared with the same "
-                   "community without one member (drop-out), and a censored arc with the measured bound "
-                   "the no-growth rule puts on it. Its weakness is the coefficient: a coefficient from it "
+                   "community without one member (drop-out), an arc from an organism grown in the "
+                   "cell-free supernatant another left behind (spent medium), and a censored arc with "
+                   "the measured bound the no-growth rule puts on it. Its weakness is the coefficient: "
+                   "a coefficient from it "
                    "is a difference of two separately fitted rates divided by one partner mean, which "
                    "carries the organism's own density as a confound, and no number of replicates "
                    "removes it. "
@@ -1267,13 +1269,16 @@ than a level the culture held.</li>
 columns name both estimators, in the network's meta, and in the report, which names every curve that gave
 no capacity and why. Each arc also carries <code>partner_abundance</code>: the actor's abundance in the
 co-cultures, averaged over the window in which the target's growth rate was fitted.</p>
-<p><strong>Start with the gLV mode button</strong>, beside gLV example. It sets the four settings a
+<p><strong>Start with the gLV mode button</strong>, beside gLV example. It sets the five settings a
 simulation needs and leaves them in sight in Advanced settings:</p>
 <ul>
 <li><strong>Report growth rates</strong> on, since a simulation needs a rate per organism;</li>
 <li><strong>Include drop-out communities</strong> off, since a drop-out arc compares a community with
 the same community without one member, so its effect may run through a third species, while a gLV
 coefficient is meant to be the direct effect of one organism on another;</li>
+<li><strong>Include spent-media experiments</strong> off, since such an arc measures what an organism
+left behind while it was not in the vessel, so there is no abundance of it for a coefficient to multiply
+and no cell for it in the matrix a simulation reads;</li>
 <li><strong>Growth property</strong> on the growth rate, since a coefficient is built from rates;</li>
 <li><strong>Derivation</strong> on the integrated form, which fits each organism's row from the whole time
 course (below).</li>
@@ -1605,10 +1610,14 @@ give others; the report beside the download says what was read and when.</p>
 
 <h2 id="attributes">Arc and node attributes</h2>
 <p>Every downloaded network, JSON or GraphML, carries these for each arc (edge) and node. A network
-names the format it speaks in its <code>schema</code> field, <code>grownet.interaction_network/v5</code>,
-after <code>/v4</code> in 0.5.0, to which a <code>/v5</code> file adds <code>technique</code> and
+names the format it speaks in its <code>schema</code> field, <code>grownet.interaction_network/v7</code>,
+after <code>/v5</code> in 0.6.0, to which a <code>/v5</code> file added <code>technique</code> and
 <code>merged_nodes</code>, and the <code>evidence</code> value <code>steady_state</code>, and
-<code>/v3</code> in 0.3.0 and 0.4.0. It moved to <code>/v1</code> in 0.2.0 because
+<code>/v4</code> in 0.5.0 and <code>/v3</code> in 0.3.0 and 0.4.0. It moved to <code>/v6</code> for one
+arc field, <code>collection_time</code>, when the supernatant a spent-medium arc rests on was taken off
+the organism that made it, and to <code>/v7</code> because <code>evidence</code> holds a list of every
+kind of comparison an arc rests on, where it held one value, so a merged arc names all of them.
+It moved to <code>/v1</code> in 0.2.0 because
 <code>significance</code> changed meaning, from the corrected p-value to -log10 of it, and to
 <code>/v2</code>, <code>/v3</code> and then <code>/v4</code> because optional arc and node fields were
 added and an installed 0.2.0 builds its arcs from every field a file carries, so it must

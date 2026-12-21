@@ -1010,9 +1010,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     settings.add_argument("--glv-mode", action="store_true",
                           help="the page's gLV mode button: report growth rates, leave out drop-out "
-                               "communities, compare the growth rate, and derive on the integrated form "
-                               "unless --derivation names another, which is what a fitted generalized "
-                               "Lotka-Volterra coefficient is made of")
+                               "communities and spent-media experiments, compare the growth rate, and "
+                               "derive on the integrated form unless --derivation names another, which is "
+                               "what a fitted generalized Lotka-Volterra coefficient is made of")
     settings.add_argument("--report-rates", action="store_true",
                           help="also report each organism's maximum specific growth rate in monoculture, "
                                "the median over replicates and studies, with the lag and the monoculture "

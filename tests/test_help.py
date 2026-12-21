@@ -815,3 +815,22 @@ def test_the_help_and_the_readme_cite_the_two_papers_behind_the_integrated_form(
     for needed in ("Kloppers and Greeff (2013)", "Dattner and Klaassen (2015)",
                    "doi:10.1016/j.amc.2013.08.093", "doi:10.1214/15-EJS1053"):
         assert needed in readme, needed
+
+
+def test_the_help_page_and_the_viewer_name_the_format_the_tool_writes():
+    """Karoline asked on 2026-12-21 whether the help and the command line were up to date. The help page's
+    attributes section named `/v5` while the tool wrote `/v7`, and the viewer's example network named
+    `/v6`: both are written out by hand, and nothing read them back against the model. A reader who takes
+    the help at its word reads a file of one format as another, which is the exact confusion the format id
+    exists to prevent.
+    """
+    named = re.search(r"names the format it speaks in its <code>schema</code> field,\s*"
+                      r"<code>([^<]+)</code>", PAGE)
+    assert named, "the attributes section no longer names the format: keep it, and keep it checked"
+    assert named.group(1) == model.SCHEMA
+    page = (Path(__file__).resolve().parents[1] / "gui" / "index.html").read_text(encoding="utf-8")
+    example = re.search(r"const EXAMPLE = \{\s*schema:\"([^\"]+)\"", page)
+    assert example and example.group(1) == model.SCHEMA, "the viewer's example network is of this format"
+    # and every older id the page names is one the tool still reads, so the history cannot drift either
+    for older in set(re.findall(r"grownet\.interaction_network/v\d+", visible(PAGE))):
+        assert older in model.KNOWN_SCHEMAS, older

@@ -15,6 +15,15 @@ Rules for this file:
 
 ## Current state
 
+- 2026-12-21: **the written surfaces had fallen behind the code** (#375), found because Karoline asked
+  whether the help and the command line were up to date. Two kinds of drift, both invisible to the gate:
+  a COUNT in prose ("the four settings gLV mode sets", in five places, while the mode had set five since
+  #360) and a FORMAT ID written out by hand (the help page's attributes section said `/v5` while the tool
+  wrote `/v7`; the viewer's example said `/v6`). The ids are now read back against `model.SCHEMA` by
+  `test_help.py`, and the gLV list is pinned by name rather than by count in `test_interface.py`.
+  **When you add a setting to gLV mode or move the format id, grep the prose**: `--glv-mode`'s own help in
+  `__main__.py` is a separate string from `help.SETTINGS["--glv-mode"]`, and #360 updated only the latter.
+
 - 2026-12-21: **`evidence` is a list and the format is `/v7`** (#367, Karoline's decision of that day).
   `model.as_evidence` normalizes anything into the tuple the field holds, in `EVIDENCE` order, and is the
   one place that reads an older file's single value; `derive._record` wraps a caller's one value, so the
