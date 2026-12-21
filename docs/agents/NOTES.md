@@ -15,6 +15,18 @@ Rules for this file:
 
 ## Current state
 
+- 2026-12-20: **the live check allows a missing `partner_abundance` on curves too sparse for a rate window,
+  and only after reading them back.** SMGDB00000032 (OMM12 pairs, qPCR at 0, 24, 48 and 72 h, one replicate
+  each) arrived on 2026-12-17, and from 2026-12-18 the daily live check failed on its 40 quantified arcs.
+  The partner abundance is the partner's mean over the target's easylinear window, which needs window + 1
+  positive points, so these arcs cannot have one; the derivation says so in its notes, and the published
+  file cannot. `live_check.sparse_arcs` therefore reads each such arc's experiments from mGrowthDB and
+  allows the gap only when the target has too few positive points in every co-culture replicate; an arc
+  whose curves cannot be read stays a violation and says so. Only easylinear is known there, so under
+  another rate method nothing is allowed. No method change: Karoline chose this over taking the partner's
+  level over the whole course. Still open, hers to decide: whether single-replicate arcs (91 of All's
+  236 since that study) belong in the default network, and the inoculum's share of the area under the
+  curve (65 of 220 replicated arcs in the 2026-12-18 report started more than 3-fold apart).
 - 2026-11-14: **the README's "where it settles" follows `settled`, not the sign of the full solution.**
   It used the full solution whenever no entry was at or below zero, but a positive interior can be
   unstable: three organisms with A / (r / K) = [[-1, -1.68, -0.8], [-0.44, -1, -1.58], [-2.49,
