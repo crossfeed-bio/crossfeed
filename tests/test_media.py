@@ -242,3 +242,88 @@ def test_switching_the_strict_rule_off_leaves_the_names_alone():
     high = _exp("At_LA_0.75", "minimal medium with 0.75% linoleic acid")
     assert not media.same_medium(low, high)
     assert media.same_medium(low, high, strict=False)
+
+
+# ---- the carbon source a study states (#355) ------------------------------------------------------
+
+def test_a_concentration_written_as_w_v_does_not_hide_the_carbon_source():
+    """SMGDB00000024 grows one strain in mZMB on five carbon sources and writes each as "2% (w/v)
+    lactose". The bracket cannot start a compound, so before this the five arms were one medium and the
+    sugar was nowhere in the key. Hand computed: "with 2% (w/v) lactose" is an addition of 2% lactose, and
+    lactose and 2'-fucosyllactose are two media."""
+    lactose = _exp("MonoCulture_ATCC15697_LAC",
+                   "Bifidobacterium infantis ATCC 15697 was cultured in mZMB with 2% (w/v) lactose with 3 "
+                   "replicates.")
+    fl = _exp("MonoCulture_ATCC15697_2FL",
+              "Bifidobacterium infantis ATCC 15697 was cultured in mZMB with 1% (w/v) 2'-fucosyllactose "
+              "(2'-FL) with 3 replicates.")
+    assert media.alterations(lactose) == ("+2% lactose",)
+    assert media.alterations(fl) == ("+1% 2'-fucosyllactose",)
+    assert not media.same_medium(lactose, fl)
+    # SMGDB00000023 writes the same shape after a plus sign, for two forms of one polymer
+    polymeric = _exp("MonoCulture_ZF270_PALG",
+                     "Vibrio cyclitrophicus ZF270 was cultured in TR (Tibbles-Rawlings) minimal medium + "
+                     "0.1% (w/v) polymeric alginate with 4 replicates.")
+    assert media.alterations(polymeric) == ("+0.1% polymeric alginate",)
+    # the kinds of concentration the two studies use, and nothing else in brackets
+    for qualifier in ("(w/v)", "(v/v)", "(wt/vol)"):
+        assert media.alterations(_exp("E", f"grown in mZMB with 1% {qualifier} lactose")) == ("+1% lactose",)
+    assert media.alterations(_exp("E", "grown in mZMB with 1% (see Methods) lactose")) == ()
+
+
+def test_a_sugar_written_with_its_abbreviation_is_one_carbon_source():
+    """SMGDB00000024 names each oligosaccharide in full with its abbreviation after it. The abbreviation
+    is a remark about the name, not a second compound, so the key holds one sugar and not two."""
+    for description, expected in {
+        "cultured in mZMB with 1% (w/v) lacto-N-tetraose (LNT) with 3 replicates.": "+1% lacto-n-tetraose",
+        "cultured in mZMB with 1% (w/v) lacto-N-neotetraose (LNnT) with 3 replicates.":
+            "+1% lacto-n-neotetraose",
+        "cultured in mZMB with 1% (w/v) 3'-sialyllactose (3'-SL) with 3 replicates.":
+            "+1% 3'-sialyllactose",
+    }.items():
+        assert media.alterations(_exp("E", description)) == (expected,), description
+
+
+def test_the_number_of_replicates_is_not_part_of_the_medium():
+    """Three studies end a description with "with 4 replicates", which a compound running to the end of
+    the sentence swallowed: SMGDB00000023 keyed one arm as "+0.1% digested alginate with 4 replicates" and
+    another, worded without the count, as "+0.1% digested alginate", which made one medium into two."""
+    counted = _exp("A", "cultured in TR minimal medium + 0.1% (w/v) digested alginate with 4 replicates.")
+    plain = _exp("B", "cultured in TR minimal medium + 0.1% (w/v) digested alginate.")
+    assert media.alterations(counted) == ("+0.1% digested alginate",)
+    assert media.alterations(counted) == media.alterations(plain)
+    assert media.same_medium(counted, plain)
+
+
+def test_a_spent_medium_names_the_donor_and_the_carbon_source_it_was_made_on():
+    """SMGDB00000024 grows a recipient in the cell-free supernatant of a donor. A spent medium is what the
+    donor left, so two donors' supernatants are two media, and so are one donor's supernatants of two
+    sugars. The recipient is not part of the medium: every recipient of one donor's supernatant on one
+    sugar is in the same medium, which is what lets the comparison find a set to compare."""
+    def spent(recipient, donor, sugar):
+        return _exp(f"{recipient}_in_{donor}",
+                    f"{recipient} was cultured in carbon-free mZMB and cell-free supernatant of {donor} "
+                    f"grown on {sugar} (ratio 1:1) with 3 replicates.")
+
+    one = spent("Bifidobacterium infantis ATCC 15697", "Bifidobacterium bifidum JCM 1254", "lactose")
+    assert media.alterations(one) == ("+supernatant of bifidobacterium bifidum jcm 1254 grown on lactose",
+                                      "-carbon", "-cell")
+    other_recipient = spent("Bifidobacterium breve I1", "Bifidobacterium bifidum JCM 1254", "lactose")
+    other_donor = spent("Bifidobacterium breve I1", "Bacteroides thetaiotaomicron VPI-5482", "lactose")
+    other_sugar = spent("Bifidobacterium breve I1", "Bifidobacterium bifidum JCM 1254",
+                        "2'-fucosyllactose (2'-FL)")
+    assert media.same_medium(one, other_recipient)
+    assert not media.same_medium(one, other_donor)
+    assert not media.same_medium(one, other_sugar)
+    # and the spent medium is not the plain one the control grows in
+    assert not media.same_medium(one, _exp("control", "cultured in mZMB with 2% (w/v) lactose."))
+
+
+def test_an_organism_grown_on_a_medium_is_not_a_spent_medium():
+    """The spent-medium rule reads "supernatant of X", never "grown on X" by itself: SMGDB00000014 writes
+    "grown on" of the organism and its medium, and reading it as a supernatant would invent a medium for
+    every monoculture in that study."""
+    at = _exp("At_LA_0.1_mono", "At monoculture grown on a minimal medium with 0.1% linoleic acid")
+    assert media.alterations(at) == ("+0.1% linoleic acid",)
+    assert media.same_medium(at, _exp("At_LA_0.1_co", "At and Ct grown on a minimal medium with 0.1% "
+                                                     "linoleic acid"))

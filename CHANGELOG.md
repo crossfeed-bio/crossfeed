@@ -6,6 +6,16 @@ content.
 
 ## [Unreleased]
 
+### Changed
+
+- **A stated carbon source now tells two media apart** (#355). A concentration written as "2% (w/v)
+  lactose", and the same form after a plus sign, stopped the medium rule, so a study growing one strain on
+  five sugars read as one medium and a study's polymeric and digested alginate were not told apart. A
+  description ending "with 4 replicates" was read as part of the compound, which made one medium into two.
+  A medium that is a cell-free supernatant is now named by the organism that made it and the carbon source
+  it was made on. Over everything mGrowthDB holds today this takes the media from 178 to 197 and leaves the
+  published All network unchanged, arc for arc.
+
 ### Fixed
 
 - **One unreachable read of the published artifact no longer costs a day of freshness** (#275, instance
