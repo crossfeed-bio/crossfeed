@@ -94,8 +94,10 @@ def test_each_arc_names_the_monoculture_it_was_compared_with_and_what_it_rests_o
     records, _ = _derive()
     arc = next(r for r in records if r["condition"] == "I1_in_JCM1254_LAC")
     assert arc["experiments"] == ["I1_in_JCM1254_LAC", "MonoCulture_I1_LAC"]
-    assert "culture_level_proxy" in arc["cautions"]
+    # what the curves were is the technique field and no caution of its own (Karoline, 2026-12-21)
     assert arc["technique"] == "culture-level od"
+    # the two replicates of this fixture are a caution of their own; what the curves were is not
+    assert arc["cautions"] == ["two_replicates"]
     # the collection time is a field of the format from v6, not a note (#359): this study records none
     assert arc["collection_time"] == "unrecorded"
     # the donor is not in the vessel, so there is nothing of it to average
@@ -202,6 +204,10 @@ def test_the_report_names_the_donor_the_recipient_the_carbon_source_and_the_cont
     assert "grown on lactose" in line, "the carbon source, in the medium label"
     assert "experiment I1_in_JCM1254_LAC, control MonoCulture_I1_LAC" in line
     assert "the study records no collection time for the supernatant" in line
+    # what the curves were, which the arc says in its technique field and which no caution repeats
+    # (Karoline, 2026-12-21): the report is where a reader of the report meets it
+    assert "both sides measured by culture-level od" in line
+    assert "culture_level_proxy" not in line and "proxy" not in line
     # and the two sides are named for what they are: this design compares media, not partner present or
     # absent, so "with / without" would say the wrong thing
     assert "in the spent medium /" in line and "in the plain medium (auc)" in line

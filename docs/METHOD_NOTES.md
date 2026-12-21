@@ -415,8 +415,11 @@ particular case, an OD ratio is informative".
 
 So `adapter.RATIO_TECHNIQUES` adds optical density and `ratio_trace_replicates` reads it; the rate path
 asks for `CULTURE_TECHNIQUES` alone and the capacity path refuses any culture-level curve, both unchanged.
-An arc built on such curves carries the caution `culture_level_proxy`. It is a caution and not a quality
-flag because a quality flag is hidden by default, and these are the arcs the feature exists to report.
+An arc built on such curves says which proxy in its `technique` field, and the report names it. A caution
+of its own, `culture_level_proxy`, was built for her last clause and removed on 2026-12-21, after she saw
+what it flagged: "Spent-medium is the only evidence type that can work with OD, no other evidence type
+accepts it. We have an attribute already that lists the technique. In addition, spent-medium experiments
+are usually carried out with OD, so this flag would become redundant with spent-medium evidence."
 
 Measured live on 2026-12-20 over SMGDB00000024: the rate path reads 0 replicate curves of that study and
 the ratio path reads 719, every one of them optical density. Their lengths differ, which the comparison has
