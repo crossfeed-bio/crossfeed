@@ -831,6 +831,11 @@ def test_the_help_page_and_the_viewer_name_the_format_the_tool_writes():
     page = (Path(__file__).resolve().parents[1] / "gui" / "index.html").read_text(encoding="utf-8")
     example = re.search(r"const EXAMPLE = \{\s*schema:\"([^\"]+)\"", page)
     assert example and example.group(1) == model.SCHEMA, "the viewer's example network is of this format"
-    # and every older id the page names is one the tool still reads, so the history cannot drift either
-    for older in set(re.findall(r"grownet\.interaction_network/v\d+", visible(PAGE))):
+    # And every older id the page names is one the tool still reads, so the history cannot drift either.
+    # The page writes the full id ONCE and the rest as "/v6", "/v5" and so on, so a loop over the full
+    # spelling alone ran on the current id and was satisfied by it (found in review, 2026-12-21).
+    named = {m if m.startswith("grownet") else "grownet.interaction_network" + m
+             for m in re.findall(r"grownet\.interaction_network/v\d+|/v\d+", visible(PAGE))}
+    assert len(named) > 3, f"the format history is no longer on the page: {sorted(named)}"
+    for older in named:
         assert older in model.KNOWN_SCHEMAS, older

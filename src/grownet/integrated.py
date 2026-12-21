@@ -1167,7 +1167,7 @@ class IntegratedDeriver:
     # for, and each arc's own `metric` reads integrated:two_stage. It derives no drop-out arc, so
     # `include_dropout` is inert; it has no rate window or rate estimator, because the rate IS a fitted
     # parameter of the row; and the two no-growth knobs belong to the rule it does not have (#215 item 3).
-    ignores = ("metric", "rate_method", "rate_window", "include_dropout",
+    ignores = ("metric", "rate_method", "rate_window", "include_dropout", "include_spent_medium",
                "no_growth_alpha", "no_growth_factor")
     needs_client = True
     # this form runs no Welch test and compares no replicate sets, so it says what it does run (#142

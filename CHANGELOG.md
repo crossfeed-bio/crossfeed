@@ -20,6 +20,24 @@ content.
 
 ### Added
 
+- **What a review of the spent-media work found, fixed** (#377). The published JSON Schema rejected every
+  older file grownet writes, because `evidence` was declared an array while a /v0 to /v6 file holds one
+  value: measured with a JSON Schema library on the daily artifacts, 236 errors each on the /v3, /v4 and
+  /v5 files and 358 on the /v6 one, 0 after. Two studies of spent media in mGrowthDB (SMGDB00000022, 83
+  runs, and SMGDB00000023, 4) were invisible, because they write "spent medium of" where SMGDB00000024
+  writes "cell-free supernatant of", and the tool told a reader of the first that it holds only
+  monocultures; it now reads every wording, and says what each run lacks. A strain name holding a period
+  ("subsp.", "sp.", "str.") no longer ends the donor's name halfway. A donor phrase that reaches several
+  strain records is refused rather than silently taking the first, and a route that reaches several falls
+  through to the next one. A control has to share the run's base medium, not only its carbon source. A
+  collection clause this cannot read as a time keeps the study's words, where the report used to say the
+  study records none, and a recipient's own sampling interval is no longer read as the donor's harvest
+  time. A spent-medium arc's `method` says what made the number instead of naming a co-culture. The
+  network's own limits sentence names this design and the limit the method notes record for it. The
+  adjacency matrix's counts, the legend's dash sentence, the page's two sentences about this design and
+  the reason a self run gives all say what is true of it. The legend no longer explains a caution the tool
+  cannot emit.
+
 - **The help, the page and the command line catch up with gLV mode and the format** (#375). gLV mode
   leaves out the spent-media experiments as well as the drop-out communities, which five surfaces still
   described as four settings: the `--glv-mode` help, the line under the button, the help page's list, and

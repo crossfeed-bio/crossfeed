@@ -15,6 +15,18 @@ Rules for this file:
 
 ## Current state
 
+- 2026-12-21: **a review of the whole spent-media stack, against the merge of every open pull request**,
+  found fourteen defects worth fixing and three questions for the humans (#377). Three lessons for the
+  next agent. (1) **A published schema is not checked by `grownet validate`**: `validate_document` got a
+  per-id branch for the evidence list and `SCHEMA_DOC` did not, so the file the project tells downstream
+  tools to use refused every older file the project itself writes, and nothing noticed, since there is no
+  JSON Schema library among the dependencies. (2) **A parser anchored on one study's words finds one
+  study**: "supernatant of" read SMGDB00000024 and missed the 83 runs of SMGDB00000022, whose title says
+  "spent media". Check a new parser against every study in the corpus, not against the study that
+  prompted it. (3) **Equality against a tuple is a membership test waiting to go wrong**: `evidence ==
+  (SPENT_MEDIUM,)` in three sentences of the report described a merged arc as a partner comparison and
+  dropped every word about the supernatant, while the matrix tested membership two files away.
+
 - 2026-12-21: **the written surfaces had fallen behind the code** (#375), found because Karoline asked
   whether the help and the command line were up to date. Two kinds of drift, both invisible to the gate:
   a COUNT in prose ("the four settings gLV mode sets", in five places, while the mode had set five since

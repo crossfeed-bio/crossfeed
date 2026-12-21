@@ -148,9 +148,13 @@ def _edge_line(net, e) -> str:
         parts.append(f"{e.supporting_pairs} supporting pair(s): {'; '.join(e.merged_pairs)}")
     else:
         # "with / without" is the partner present or absent; on a spent-medium arc both sides hold the
-        # same one organism and what differs is the medium, so the sides are named for what they are
+        # same one organism and what differs is the medium, so the sides are named for what they are.
+        # Membership, not equality: a merged arc can rest on a spent medium AND a co-culture, and equality
+        # described it as a partner comparison and dropped every word about the supernatant (found in
+        # review, 2026-12-21). A mixed arc is named for both, since its counts are of both.
         sides = ("in the spent medium", "in the plain medium") if e.evidence == (SPENT_MEDIUM,) \
-            else ("with", "without")
+            else ("with or in the spent medium", "without or in the plain medium") \
+            if SPENT_MEDIUM in e.evidence else ("with", "without")
         parts.append(f"replicates {e.n_with if e.n_with is not None else '?'} {sides[0]} / "
                      f"{e.n_without if e.n_without is not None else '?'} {sides[1]}")
     # the q-value under its own name, and `significance` under its own. This printed `significance`,
@@ -201,7 +205,7 @@ def _edge_line(net, e) -> str:
         # "with / without" is the partner present or absent, which a spent-medium arc does not compare:
         # there the two sides are the spent medium and the plain one, and the partner is in neither (#360)
         line = (f"{name[e.target]} at {e.metric_with:.4g} in the spent medium / {e.metric_without:.4g} "
-                f"in the plain medium ({e.metric})" if e.evidence == (SPENT_MEDIUM,) else
+                f"in the plain medium ({e.metric})" if SPENT_MEDIUM in e.evidence else
                 f"{name[e.target]} at {e.metric_with:.4g} with / {e.metric_without:.4g} without "
                 f"({e.metric})")
         if fitted:
@@ -221,16 +225,26 @@ def _edge_line(net, e) -> str:
     parts.append("study " + " ".join(e.study_ids))
     if "dropout" in e.evidence:
         parts.append("drop-out community, possibly indirect")
-    if e.evidence == (SPENT_MEDIUM,):
+    if SPENT_MEDIUM in e.evidence:
         # the design in words, so a reader of the report knows what was compared with what without
         # opening the network file: the donor, the recipient, the carbon source (in the medium above) and
         # the control, which is the second experiment listed (#360)
         parts.append(f"spent medium: {name[e.target]} in the cell-free supernatant of {name[e.source]}, "
                      f"against {name[e.target]} in the plain medium on the same carbon source")
-        if e.experiments:
+        if len(e.evidence) > 1:
+            # a merge mixed this with another design, and then it is no longer a spent-medium arc
+            # (docs/METHOD_NOTES.md); saying which kinds it rests on is the only honest line here
+            parts.append("merged with evidence of another kind, so this arc rests on "
+                         + " and ".join(e.evidence) + " and not on a supernatant alone")
+        elif e.experiments:
+            # only an unmerged arc has one run and its control; a merge unions the experiments of its
+            # members, so naming the first as the run and the rest as controls listed other spent runs
+            # as controls of this one (found in review, 2026-12-21)
             parts.append("experiment " + e.experiments[0]
                          + (", control " + ", ".join(e.experiments[1:]) if len(e.experiments) > 1
                             else ", no control experiment recorded"))
+        elif not e.merged_arcs:
+            parts.append("no control experiment recorded")
         # what the curves were, which was a caution of its own until 2026-12-21 and is this field now
         if e.technique:
             parts.append(f"both sides measured by {e.technique}")

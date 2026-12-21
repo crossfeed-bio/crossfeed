@@ -29,7 +29,6 @@ from .model import (
     KNOWN_SCHEMAS,
     OUTCOMES,
     QUALITY_FLAGS,
-    SCHEMA,
     STATUSES,
     InteractionNetwork,
 )
@@ -211,10 +210,16 @@ SCHEMA_DOC = {
                 "metric": {"type": "string"},
                 "quality": {"type": "array", "items": {"enum": list(QUALITY_FLAGS)}},
                 "notes": {"type": "array", "items": {"type": "string"}},
-                # v7: a list of every kind the arc rests on, where it was one value (#367)
-                # v7: a list of every kind the arc rests on, where it was one value; null, as before,
-                # for an arc that records none (#367)
-                "evidence": {"type": ["array", "null"], "items": {"enum": list(EVIDENCE)}},
+                # From v7 a list of every kind the arc rests on, where it was one value; null, as
+                # before, for an arc that records none (#367). ONE document schema covers every id in
+                # `schema.enum`, and a /v0 to /v6 file holds the single value, so this has to accept both
+                # forms or the published schema refuses every older file the project itself writes: on
+                # 2026-12-21 it refused all four of them, 236 to 358 arcs each, while `validate_document`
+                # called them valid. Which form belongs to which id is the per-id rule below, which a
+                # JSON Schema library cannot express without `if`/`then` per id.
+                "evidence": {"anyOf": [{"type": "null"},
+                                       {"enum": list(EVIDENCE)},
+                                       {"type": "array", "items": {"enum": list(EVIDENCE)}}]},
                 "community": {"type": "array", "items": {"type": "string"}},
                 "cautions": {"type": "array", "items": {"enum": list(CAUTIONS)}},
                 "experiments": {"type": "array", "items": {"type": "string"}},
@@ -362,8 +367,11 @@ def _unknown_keys(lists: dict) -> list:
 # itself, which is exactly the change of meaning that moved the id (AGENTS.md), so the cross-check below
 # must not be applied to a /v0 document.
 _MINUS_LOG10_SCHEMAS = tuple(x for x in KNOWN_SCHEMAS if not x.endswith("/v0"))
-# the ids whose `evidence` holds one value rather than the list v7 made it (#367)
-_ONE_EVIDENCE_SCHEMAS = tuple(x for x in KNOWN_SCHEMAS if x != SCHEMA)
+# The ids whose `evidence` holds one value rather than the list v7 made it (#367). Written as a property
+# of the id, like the line above: as `tuple(x for x in KNOWN_SCHEMAS if x != SCHEMA)` it meant "every id
+# but the current one", so the next move of the format would have put /v7 in this set and reported every
+# /v7 document, the published one included, as invalid (found in review).
+_ONE_EVIDENCE_SCHEMAS = tuple(x for x in KNOWN_SCHEMAS if int(x.rsplit("/v", 1)[1]) < 7)
 
 
 def validate_document(doc, notes: list = None) -> list:

@@ -282,7 +282,8 @@ def _settings_block(settings: dict, token: str = "", job: str = "") -> str:
   a cell of it multiplies the actor's abundance. One arc per carbon source. The arc says when the
   supernatant was collected, or that the study records no collection time, which changes what the
   experiment measures. Where a study measures these runs by the optical density of the whole culture, as
-  the one such study does, the ratio rests on that and the arc is flagged. gLV mode unticks it</span></div>
+  such a study does, the ratio rests on that, and the arc's technique says which curves it rests on.
+  gLV mode unticks it</span></div>
 <div class="row"><label><input type="checkbox" name="include_low_quality" value="1"{low}>
   Show low-quality edges</label>
   <span class="muted">pooled strains, a chemostat curve, or a drop-out whose removed member was still detected;
@@ -616,6 +617,9 @@ def _outputs(token: str, result: dict, has_edges: bool) -> str:
             f"from different conditions or studies merge by their median."
             # a within-genus arc has no cell of its own, because the diagonal is written there; saying so
             # is what stops the two counts disagreeing silently (#248)
+            + (f" {count['spent_medium']} arc(s) rest on a spent medium, where the source is absent "
+               "from the vessel, so they have no cell in this matrix: the file beside the grid says so."
+               if count.get("spent_medium") else "")
             + (f" {count['within_one_organism']} arc(s) are from one organism to itself, which "
                "--merge-genera produces, and have no cell in this matrix: the diagonal is written there."
                if count.get("within_one_organism") else "")

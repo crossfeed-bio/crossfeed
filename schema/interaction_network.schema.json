@@ -343,18 +343,30 @@
           }
         },
         "evidence": {
-          "type": [
-            "array",
-            "null"
-          ],
-          "items": {
-            "enum": [
-              "biculture",
-              "dropout",
-              "steady_state",
-              "spent_medium"
-            ]
-          }
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "enum": [
+                "biculture",
+                "dropout",
+                "steady_state",
+                "spent_medium"
+              ]
+            },
+            {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "biculture",
+                  "dropout",
+                  "steady_state",
+                  "spent_medium"
+                ]
+              }
+            }
+          ]
         },
         "community": {
           "type": "array",

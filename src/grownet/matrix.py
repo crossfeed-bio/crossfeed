@@ -207,8 +207,15 @@ def counts(net: InteractionNetwork) -> dict:
     and its cell holds `NA` rather than a number (#129), so it is counted here: a cell a reader sees is a
     cell, whatever it holds."""
     values, _ = cells(net)
+    # A spent-medium arc is not in the grid at all (see `cells`), so counting it here had the page say
+    # "323 arc(s) that reach it make 219 cell(s)" of a network whose grid held 233 arcs, and explain the
+    # gap as arcs of one pair merging by their median, which is not what happened to those 90 (found in
+    # review, 2026-12-21). They are counted apart, like the within-genus arcs below.
+    left_out = sum(1 for e in net.edges if SPENT_MEDIUM in e.evidence
+                   and ((e.status != "absent" and e.strength is not None) or _censored(e)))
     in_a_cell = sum(1 for e in net.edges
-                    if (e.status != "absent" and e.strength is not None) or _censored(e))
+                    if SPENT_MEDIUM not in e.evidence
+                    and ((e.status != "absent" and e.strength is not None) or _censored(e)))
     # A SELF pair has no cell of its own in the plain adjacency matrix: `rows` writes the diagonal
     # there, 0.0 when no diagonal is supplied. `--merge-genera` produces within-genus arcs by design
     # (Karoline, on `derive.merge_genus`: "interactions within one genus stay, as an arc from the genus
@@ -218,10 +225,10 @@ def counts(net: InteractionNetwork) -> dict:
     self_pairs = sum(1 for a, b in values if a == b)
     # the ARCS from an organism to itself, counted directly: counting self pairs in `values` missed the
     # ones a sign conflict dropped from it, so a sidecar said 1 where the file held 5 (found in review)
-    self_arcs = sum(1 for e in net.edges if e.source == e.target
+    self_arcs = sum(1 for e in net.edges if e.source == e.target and SPENT_MEDIUM not in e.evidence
                     and ((e.status != "absent" and e.strength is not None) or _censored(e)))
     return {"arcs": in_a_cell, "cells": len(values) - self_pairs, "organisms": len(net.nodes),
-            "within_one_organism": self_arcs}
+            "within_one_organism": self_arcs, "spent_medium": left_out}
 
 
 def bounded_cells(net: InteractionNetwork) -> list:
@@ -628,11 +635,17 @@ def matrix_about(net: InteractionNetwork, csv_name: str = "grownet_matrix.csv") 
                   "listed below with the bound the network's arcs carry.")
     left_out = spent_medium_arcs(net)
     if left_out:
+        # a merged arc can rest on a spent medium AND a co-culture, and then this sentence described only
+        # half of it (found in review, 2026-12-21); it says so rather than calling it a spent-medium arc
+        mixed = sum(1 for e in net.edges
+                    if SPENT_MEDIUM in e.evidence and len(e.evidence) > 1 and e.status != "absent")
+        also = (f" {mixed} of them rest on another comparison as well, merged with this one, so the "
+                "number left out is a median of both." if mixed else "")
         lines += para(f"{left_out} arc(s) of this network are not in this matrix: they compare an organism "
                       "grown in another organism's cell-free supernatant with the same organism grown in "
                       "the plain medium. The actor is not in the vessel there, so its abundance is zero, "
                       "and a cell of this matrix multiplies the actor's abundance. They are in the network "
-                      "file, with evidence spent_medium.")
+                      "file, with evidence spent_medium." + also)
     within = counts(net).get("within_one_organism")
     if within:
         # a within-genus arc has no cell of its own: the diagonal is written there, as the page says (#248)

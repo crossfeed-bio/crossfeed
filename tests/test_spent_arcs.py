@@ -212,3 +212,92 @@ def test_the_report_names_the_donor_the_recipient_the_carbon_source_and_the_cont
     # absent, so "with / without" would say the wrong thing
     assert "in the spent medium /" in line and "in the plain medium (auc)" in line
     assert "replicates 2 in the spent medium / 2 in the plain medium" in line
+
+
+# ---------------------------------------------------------------------------------------------------
+# What a review of 2026-12-21 found about what these arcs SAY, each pinned by the sentence that was wrong.
+# ---------------------------------------------------------------------------------------------------
+
+def test_the_method_field_of_a_spent_arc_does_not_claim_a_co_culture():
+    """`method` travels into the JSON, GraphML, Cytoscape and the matrix README as what made the number.
+
+    Every spent-medium arc carried "mean log2(auc in co-culture) minus mean log2(auc in monoculture)",
+    which is the other design: there is no co-culture here, and every other surface of the tool says the
+    source was never in the vessel.
+    """
+    records, _ = _derive()
+    spent_arcs = [r for r in records if r["evidence"] == ["spent_medium"]]
+    assert spent_arcs
+    for r in spent_arcs:
+        assert "co-culture" not in r["method"], r["method"]
+        assert "cell-free supernatant" in r["method"] and "plain medium" in r["method"]
+        assert "absent from the vessel" in r["method"]
+    # and an arc of the other design still says what it always said
+    other = [r for r in records if r["evidence"] != ["spent_medium"]]
+    for r in other:
+        assert "co-culture" in r["method"], r["method"]
+
+
+def test_a_self_run_is_refused_by_a_reason_that_names_the_species_it_shares():
+    """The reason said "the organism grown in its own spent medium measures itself" of a line naming two
+    organisms: in SMGDB00000024 the donor is B. longum subsp. infantis ATCC 15697 and the recipients three
+    other B. longum strains, which the derivation puts on two different nodes. The rule is by species, as
+    Karoline stated it, so the reason says species."""
+    _, skipped = _derive()
+    reasons = [why for what, why in skipped if "JCM1254_in_JCM1254_LAC" in what]
+    assert len(reasons) == 1, skipped
+    assert "bifidobacterium bifidum" in reasons[0]
+    assert "intraspecific competition" in reasons[0] and "diagonal of the interaction matrix" in reasons[0]
+
+
+def test_a_merged_arc_resting_on_a_supernatant_and_a_co_culture_says_so():
+    """A merge unions the kinds an arc rests on, and three sentences of the report tested for the spent
+    kind by EQUALITY, so such an arc was described as a partner comparison ("replicates ? with / ?
+    without"), lost every word about the supernatant, and listed other spent runs as its controls.
+
+    Hand built: one biculture arc and one spent-medium arc of the same pair and sign, merged.
+    """
+    from grownet.model import InteractionNetwork, Node, Study
+    from grownet.report import _edge_line
+    net = InteractionNetwork()
+    net.add_study(Study(id="S1"))
+    net.add_node(Node(id="a", name="Aaa aaa"))
+    net.add_node(Node(id="b", name="Bbb bbb"))
+    net.add_edge(records_to_network(
+        [{"source": "a", "target": "b", "source_name": "Aaa aaa", "target_name": "Bbb bbb",
+          "effect": "inhibition", "strength": -1.0, "weight": 1.0, "status": "present",
+          "outcome": "quantified", "metric": "auc", "evidence": ["biculture", "spent_medium"],
+          "experiments": ["E1", "E2", "E3"], "study_id": "S1", "merged_arcs": 2,
+          "strength_range": [-1.2, -0.8], "medium": "WC", "condition": "co1; sm1"}]).edges[0])
+    line = _edge_line(net, net.edges[0])
+    assert "spent medium: Bbb bbb in the cell-free supernatant of Aaa aaa" in line
+    assert "rests on biculture and spent_medium and not on a supernatant alone" in line
+    # and it does NOT name the first experiment as the run and the rest as its controls
+    assert "control E2" not in line and "control" not in line.split("spent medium:")[1]
+    # nor does it call the two sides the partner present and absent
+    assert "replicates ? with / ? without" not in line
+
+
+def test_a_derivation_that_cannot_make_this_comparison_says_it_does_not_read_the_setting():
+    """`meta.settings_not_used` is what tells a reader a recorded setting was not honored. The integrated
+    and steady-state forms make no spent-medium comparison and both list `include_dropout` for exactly
+    that reason, so a reader of a gLV-mode network was told the spent-medium setting was honored."""
+    from grownet import integrated, subcommunity
+    for module in (integrated, subcommunity):
+        source = open(module.__file__, encoding="utf-8").read()
+        ignores = source[source.index("ignores = ("):]
+        ignores = ignores[:ignores.index(")")]
+        assert '"include_spent_medium"' in ignores, module.__name__
+        assert '"include_dropout"' in ignores, module.__name__
+
+
+def test_the_networks_own_limits_sentence_names_this_design():
+    """`meta.provisional` carries "what the comparison cannot do as well as what it does" into every file,
+    the report header and GraphML. It named three limits, none of them this design's, while deriving a
+    study whose every arc is of it, and the limit the humans recorded (the plain medium still holds the
+    carbon source the donor ate, so part of each strength is depletion) reached no surface at all."""
+    text = derive.PROVISIONAL
+    assert "Four limits" in text
+    assert "spent_medium" in text and "cell-free supernatant" in text
+    assert "depletion" in text and "carbon-free control" in text
+    assert "never in the vessel" in text or "absent from the vessel" in text

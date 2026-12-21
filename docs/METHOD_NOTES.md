@@ -876,6 +876,38 @@ pooled into one equation (`subcommunity.pool`), numpy 2.2.6 and scipy 1.13.0:
 
 ## Open decisions
 
+- **Open, for Karoline (2026-12-21, from a review of the spent-media work): four questions the code cannot
+  settle.** Each is written with what it would change, measured live.
+  1. **A spent side that is flat zero.** Every curve of SMGDB00000024 is blank-corrected optical density
+     whose first point is exactly 0, so the no-growth rule cannot run on it: `interaction.grew` builds its
+     rises from the replicates with a positive first value and, finding none, reports the set as grown
+     without testing it. The result is 94 quantified arcs with an empty caution list, 28 of them above 5
+     log2; `LM8_in_ATCC15697_LAC` reports inhibition of -10.01 log2 from an area of 0.041 against 42.5,
+     on curves that are flat zeros with one 0.018 reading, and the study's own paper reads those traces as
+     no growth. Every such arc carries a NOTE saying the starting density could not be compared. Options:
+     leave it (the note is the record), add the `zero_at_start` caution to such an arc (a test currently
+     pins the opposite, "a ratio was taken"), or censor the comparison as `abolished`, which carries a
+     measured bound instead of a ratio.
+  2. **Two more studies of spent media.** SMGDB00000022 ("Growth of 10 OMM members in fresh mBHI and in
+     spent media of other members", 83 runs) and SMGDB00000023 (4) write "spent medium of" where
+     SMGDB00000024 writes "cell-free supernatant of"; the reader now understands both, so the tool no
+     longer calls them monocultures. They still give no arc: their runs state no carbon source, so no
+     control matches, and 57 runs say so one by one. Their design also differs, a 1:1 mix of spent medium
+     with FRESH mBHI against a monoculture in plain mBHI, where study 24 mixes supernatant into
+     carbon-free mZMB. Question: should a control be matched on the base medium alone where neither side
+     states a carbon source, which would derive about 57 arcs from study 22, or do these runs stay out?
+  3. **A sibling strain of one species.** `self_run` drops a run where the donor and the recipient are the
+     same species, which is her wording ("the organism grown in its own spent medium"). In SMGDB00000024
+     that drops 15 runs between two DIFFERENT nodes of the network: the donor B. longum subsp. infantis
+     ATCC 15697 (node `ncbi:391904`) and the recipients M12, D4 and SC664 (node `bifidobacterium longum`,
+     their shared taxon id refused as a join key). Those are the comparisons the study's paper reports.
+     Question: species, as now, or the node the derivation builds?
+  4. **A merged arc that rests on a supernatant and a co-culture.** The notes above say such an arc "is
+     then not a spent-medium arc"; the adjacency matrix leaves it out whole, as it leaves out every arc
+     resting on a supernatant, so the co-culture half's number is no longer in the cell where it used to
+     be. No pair in mGrowthDB is measured both ways today, so nothing changes yet. Question: leave it out
+     with the file beside the grid saying it rests on both, as now, or keep its median in the cell?
+
 - **Settled 2026-12-21 (#367): a merged arc keeps every kind of evidence it rests on, and such pairs go on
   merging.** Karoline: "when a merged arc is derived from several evidences, then they should all be kept,
   so evidence becomes an array", and, asked whether a pair measured both in co-culture and in a supernatant

@@ -180,3 +180,174 @@ def test_the_strains_a_study_holds_are_collected_from_its_experiments():
                    _exp("c", "", recipient="Bifidobacterium breve")]
     assert spent.strains_of(experiments) == ({"name": "Bifidobacterium breve", "NCBId": 1685},
                                              {"name": "Bifidobacterium longum M12", "NCBId": 216816})
+
+
+# ---------------------------------------------------------------------------------------------------
+# What a review of 2026-12-21 found in this reader, each pinned by the case that was wrong.
+# ---------------------------------------------------------------------------------------------------
+
+def test_every_wording_mgrowthdb_uses_for_a_spent_medium_is_read_as_one():
+    """The design is one design whatever a study calls it, and two studies call it something else.
+
+    SMGDB00000022 ("Growth of 10 OMM members in fresh mBHI and in spent media of other members") writes
+    "spent medium of Bacteroides caecimuris I48 (ratio 1:1)" for 83 of its 93 experiments and
+    SMGDB00000023 writes the same for 4; anchored on "supernatant of" alone, the reader saw none of them
+    and the derivation told a reader of that study that it holds only monocultures. The phrasings here are
+    quoted from the live records (`description` of I46_in_I48 and of 1F187-fed runs) and from this study.
+    """
+    donor = "Bacteroides caecimuris I48"
+    sentences = (f"Clostridium innocuum I46 was cultured in fresh mBHI and spent medium of {donor} "
+                 "(ratio 1:1) with 2 replicates.",
+                 f"Clostridium innocuum I46 was cultured in fresh mBHI and spent media of {donor} "
+                 "(ratio 1:1) with 2 replicates.",
+                 f"X was cultured in carbon-free mZMB and cell-free supernatant of {donor} grown on "
+                 "lactose (ratio 1:1) with 3 replicates.",
+                 f"X was grown in conditioned medium of {donor} (ratio 1:1).",
+                 f"X was grown in the culture filtrate of {donor} (ratio 1:1).")
+    for sentence in sentences:
+        assert spent.donor_phrase({"description": sentence}) == donor, sentence
+
+
+def test_a_period_inside_a_strain_name_does_not_end_the_donor():
+    """"subsp.", "sp." and "str." are parts of a name, and the clause ends at a period that is not.
+
+    Measured against the live records: 18 strain names in mGrowthDB hold a period. With the clause ending
+    at any period, "supernatant of Bifidobacterium longum subsp. infantis ATCC 15697" read as
+    "Bifidobacterium longum subsp", which matched all four B. longum records of SMGDB00000024 and was
+    refused as ambiguous, and "Bacteroides sp. 3_1_23" read as "Bacteroides sp", which matched nothing.
+    """
+    cases = {"Bifidobacterium longum subsp. infantis ATCC 15697 = JCM 1222 = DSM 20088":
+             "X was grown in the cell-free supernatant of {} grown on lactose.",
+             "Bacteroides sp. 3_1_23": "X was grown in the cell-free supernatant of {} grown on glucose.",
+             "Comamonas testosteroni str. MWF001": "X was grown in spent medium of {} (ratio 1:1).",
+             # and a period that ends the sentence still ends the donor
+             "Bifidobacterium bifidum JCM 1254": "X was grown in the cell-free supernatant of {}."}
+    for name, sentence in cases.items():
+        assert spent.donor_phrase({"description": sentence.format(name)}) == name, name
+
+
+def test_a_bracketed_genus_matches_the_same_name_without_the_brackets():
+    """mGrowthDB writes a disputed genus in brackets in its strain records and not in its descriptions.
+
+    SMGDB00000022's records hold "[Clostridium] innocuum" while its descriptions name "Clostridium
+    innocuum I46", so 32 of its runs were refused with "no strain of the study is Clostridium innocuum
+    I46" while that strain sat in the list.
+    """
+    strains = ({"name": "[Clostridium] innocuum", "NCBId": 1522},
+               {"name": "Bacteroides caecimuris", "NCBId": 1796613})
+    design, reason = spent.read(
+        {"name": "I46_in_I48", "compartments": [{"mediumName": "mBHI"}],
+         "description": "Clostridium innocuum I46 was cultured in fresh mBHI and spent medium of "
+                        "Bacteroides caecimuris I48 (ratio 1:1) with 2 replicates.",
+         "communityStrains": [{"name": "[Clostridium] innocuum", "NCBId": 1522}]}, strains)
+    assert reason == ""
+    assert design.donor_strain == "Bacteroides caecimuris"
+    # and the recipient is the bracketed record itself, so a self run is still a self run
+    assert spent.genus_species_of(design) == "clostridium innocuum"
+
+
+def test_a_route_that_reaches_several_strains_falls_through_to_the_next():
+    """The routes are ordered by how specific they are, not by what each one resolves.
+
+    SMGDB00000013 holds four records sharing the designation MWF001, so "Comamonas testosteroni MWF001"
+    was refused as ambiguous by the designation route although its genus and species place it uniquely.
+    """
+    strains = tuple({"name": f"{genus} str. MWF001", "NCBId": taxon} for genus, taxon in
+                    (("Agrobacterium tumefaciens", 358), ("Comamonas testosteroni", 285),
+                     ("Microbacterium saperdae", 1930), ("Ochrobactrum anthropi", 529)))
+    found, how = spent._match("Comamonas testosteroni MWF001", strains)
+    assert how == "genus and species" and [s["name"] for s in found] == ["Comamonas testosteroni str. MWF001"]
+    # and where no route places exactly one, the ambiguous one is returned so `read` can name them
+    found, how = spent._match("MWF001", strains)
+    assert how == "designation" and len(found) == 4
+
+
+def test_a_phrase_reaching_several_strain_records_is_refused_even_under_one_taxon_id():
+    """The refusal counts matched RECORDS: SMGDB00000025 holds nine records under one taxon id.
+
+    Counting distinct taxon ids let a phrase that reaches nine organisms pass and silently name the first
+    of them as the donor. SMGDB00000024 has the same shape with three B. longum strains under 216816.
+    """
+    strains = tuple({"name": f"CD Strain {n}", "NCBId": 1496} for n in range(289, 298))
+    design, reason = spent.read(
+        {"name": "r_in_cd", "compartments": [{"mediumName": "mZMB"}],
+         "description": "X was cultured in carbon-free mZMB and cell-free supernatant of CD Strain "
+                        "grown on glucose (ratio 1:1).",
+         "communityStrains": [{"name": "Bifidobacterium breve", "NCBId": 1685}]}, strains)
+    assert design is None
+    assert "matches more than one strain of the study" in reason
+    assert "CD Strain 289" in reason and "CD Strain 297" in reason
+
+
+def test_the_control_is_the_recipients_monoculture_on_the_same_carbon_source_and_base_medium():
+    """`plain_controls` chooses the denominator of every spent-medium arc, and had no test of its own.
+
+    Hand built from this study's shape: the run is Bifidobacterium breve in a supernatant made on
+    lactose, in mZMB. The control has to be the same strain record, on lactose with or without its
+    amount, not itself a spent-medium run, and in the same base medium: the spent medium is the plain one
+    with its carbon gone and a supernatant added, so a different base carries the difference between two
+    media into the ratio (SMGDB00000022 states its monocultures with and without mucin).
+    """
+    run = _spent("I1", "Bifidobacterium bifidum JCM 1254", "lactose", "Bifidobacterium breve")
+    design, reason = spent.read(run, STRAINS)
+    assert reason == ""
+    good = _exp("MonoCulture_breve_LAC", "Bifidobacterium breve was cultured in mZMB with 2% (w/v) "
+                "lactose with 3 replicates.", recipient="Bifidobacterium breve")
+    other_sugar = _exp("MonoCulture_breve_2FL", "Bifidobacterium breve was cultured in mZMB with 2% (w/v) "
+                       "2'-fucosyllactose with 3 replicates.", recipient="Bifidobacterium breve")
+    other_strain = _exp("MonoCulture_M12_LAC", "Bifidobacterium longum M12 was cultured in mZMB with 2% "
+                        "(w/v) lactose with 3 replicates.", recipient="Bifidobacterium longum M12")
+    other_base = _exp("MonoCulture_breve_LAC_WC", "Bifidobacterium breve was cultured in WC with 2% (w/v) "
+                      "lactose with 3 replicates.", recipient="Bifidobacterium breve", medium="WC")
+    another_run = _spent("I2", "Bacteroides thetaiotaomicron VPI-5482", "lactose", "Bifidobacterium breve")
+    found = spent.plain_controls(design, [good, other_sugar, other_strain, other_base, another_run, run])
+    assert [e["name"] for e in found] == ["MonoCulture_breve_LAC"]
+
+
+def test_a_sibling_strain_of_one_taxon_is_not_the_control():
+    """The control is the recipient's own STRAIN RECORD, which two strains of one taxon make load bearing.
+
+    SMGDB00000024 holds Bifidobacterium longum M12 and D4 under taxon 216816, so they are one node of the
+    network and the taxon says they are the same organism; the name is what separates them. Matching by
+    the taxon alone gave the run both monocultures, and a measured arc of +1.00 (the supernatant doubled
+    the recipient) became 0.00, with a sibling strain's growth reported as the medium's effect. Hand
+    computed: M12's monoculture and D4's are both controls under the taxon rule, only M12's under this one.
+    """
+    run = _spent("M12", "Bifidobacterium bifidum JCM 1254", "lactose", "Bifidobacterium longum M12")
+    design, reason = spent.read(run, STRAINS)
+    assert reason == "" and design.recipient == "Bifidobacterium longum M12"
+    mine = _exp("MonoCulture_M12_LAC", "Bifidobacterium longum M12 was cultured in mZMB with 2% (w/v) "
+                "lactose with 3 replicates.", recipient="Bifidobacterium longum M12")
+    sibling = _exp("MonoCulture_D4_LAC", "Bifidobacterium longum D4 was cultured in mZMB with 2% (w/v) "
+                   "lactose with 3 replicates.", recipient="Bifidobacterium longum D4")
+    assert sibling["communityStrains"][0]["NCBId"] == mine["communityStrains"][0]["NCBId"] == 216816
+    assert [e["name"] for e in spent.plain_controls(design, [mine, sibling])] == ["MonoCulture_M12_LAC"]
+
+
+def test_a_collection_clause_this_cannot_read_as_a_time_keeps_the_studys_words():
+    """`unrecorded` is "the study says nothing", which the report turns into "records no collection time".
+
+    A description that states a collection in words this does not parse was reported as stating nothing,
+    and a recipient's own sampling interval was reported as the donor's harvest time, which is a claim
+    about what the medium was. Both are hand written here, since no study in mGrowthDB states a time.
+    """
+    def when(extra):
+        return spent.collection_time({"description":
+            "X was cultured in carbon-free mZMB and cell-free supernatant of Bifidobacterium bifidum JCM "
+            "1254 grown on lactose (ratio 1:1)." + extra})
+    assert when(" The supernatant was collected after 24 h.") == "24 h"
+    assert when(" The supernatant was collected after 2 weeks.") == "2 weeks"
+    # a clause whose time this cannot read keeps the words rather than claiming the study is silent
+    unreadable = when(" The supernatant was collected at an OD600 of 1.0.")
+    assert unreadable != spent.UNRECORDED and "OD600" in unreadable
+    # and nothing about the recipient's own readings is a collection time: neither the interval nor the
+    # times themselves, which are two separate guards, so each has its own case here
+    assert when(" OD was sampled at 3 h intervals for 48 h.") == spent.UNRECORDED
+    assert spent.collection_time({"description":
+        "X was cultured in carbon-free mZMB and cell-free supernatant of Bifidobacterium bifidum JCM "
+        "1254, and OD was sampled at 6 h and 24 h"}) == spent.UNRECORDED
+    # an interval is not a time either: "harvested at 3 h intervals" is several collections, so the words
+    # are kept and no single time is claimed
+    repeated = when(" The supernatant was harvested at 3 h intervals.")
+    assert repeated != "3 h" and "intervals" in repeated
+    assert when("") == spent.UNRECORDED

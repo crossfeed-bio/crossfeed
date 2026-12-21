@@ -45,7 +45,8 @@ ARCS = [
      "the source was removed from a community, so its effect can run through a third member. A solid arc "
      "is biculture evidence: one species against the same species with one partner, direct; or "
      "steady_state evidence: a coefficient fitted to chemostat steady states of sub-communities, effective, "
-     "so an effect needing a third member is folded into the pairs"),
+     "so an effect needing a third member is folded into the pairs; or spent_medium evidence, below, where "
+     "the source was never in the vessel"),
     ("2 5", 3, FACILITATION, "arrow", "single_replicate",
      "one replicate on a side: the comparison holds, its spread is unknown, and its status stays "
      "undetermined. Drawn, because one replicate is often all a study has"),
@@ -75,9 +76,6 @@ NOTES = [
                               "so nothing there measures how much its fitted rate moves with the "
                               "condition, and the one assumption the design cannot test is unchecked "
                               "rather than checked. "
-                              "culture level proxy: both sides were measured as the whole culture's "
-                              "optical density, a proxy for how much grew and not a count of it, compared "
-                              "as a ratio of the same proxy on both sides. "
                               "The edge keeps its status and is drawn."),
     ("Not drawn by default", "the quality flags strains_pooled, removed_member_detected and non_batch. The "
                              "comparison itself is in doubt, so such an edge is never read as an absence of "

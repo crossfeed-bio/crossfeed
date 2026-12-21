@@ -2,6 +2,7 @@
 import json
 
 from grownet.mgrowthdb import records_to_network
+from grownet.model import EVIDENCE, KNOWN_SCHEMAS, SCHEMA
 from grownet.schema import SCHEMA_DOC, SCHEMA_FILE, schema_json, validate_document
 
 
@@ -673,3 +674,43 @@ def test_the_fp_bh_slice_writes_no_undeclared_meta_key():
     notes = []
     validate_document(net.to_dict(), notes)
     assert not [n for n in notes if "does not declare" in n], notes
+
+
+def test_the_published_schema_accepts_every_format_id_it_lists():
+    """One document schema covers every id in its own `schema` enum, and the older ones hold a STRING.
+
+    `evidence` became `{"type": ["array", "null"]}` with /v7, so the schema the project publishes and
+    links from every network's `meta.project.schema_url` rejected every arc of every older file grownet
+    writes: measured with jsonschema 4.23.0 on the daily artifacts of 2026-12-21, 236 errors each on the
+    /v3, /v4 and /v5 files and 358 on the /v6 one, while `grownet validate` called them all valid. There
+    is no JSON Schema library among this project's dependencies, so the check here is of the subschema's
+    own shape, and `validate_document` below is what enforces which form belongs to which id.
+    """
+    evidence = json.loads(schema_json())["definitions"]["edge"]["properties"]["evidence"]
+    forms = evidence.get("anyOf") or [evidence]
+    assert {"type": "null"} in forms, "an arc that rests on nothing records null"
+    assert {"enum": list(EVIDENCE)} in forms, "a /v0 to /v6 document holds one value"
+    assert {"type": "array", "items": {"enum": list(EVIDENCE)}} in forms, "from /v7 it is a list"
+
+
+def test_which_ids_hold_one_value_is_a_property_of_the_id():
+    """Written as "every id but the current one", the next move of the format would have made every /v7
+    document invalid, the published one included. The set is derived here from the version number, the
+    way the test cannot drift with the code it checks."""
+    from grownet.schema import _ONE_EVIDENCE_SCHEMAS
+    expected = tuple(x for x in KNOWN_SCHEMAS if int(x.rsplit("/v", 1)[1]) < 7)
+    assert _ONE_EVIDENCE_SCHEMAS == expected
+    assert SCHEMA not in _ONE_EVIDENCE_SCHEMAS and "grownet.interaction_network/v6" in _ONE_EVIDENCE_SCHEMAS
+
+
+def test_an_edge_that_holds_one_value_where_the_format_wants_a_list_is_a_problem():
+    """At the model level, not only the document level: a caller that builds `Edge(evidence="biculture")`
+    had a clean `validate()` and then wrote a /v7 file with a string in a field the format declares a
+    list. `validate_document` covers the document; this covers the edge."""
+    from grownet.model import Edge
+    edge = Edge(source="a", target="b", effect="inhibition", strength=-1.0, study_ids=("S",),
+                evidence="biculture")
+    problems = edge.validate()
+    assert [p for p in problems if "evidence" in p], problems
+    assert not Edge(source="a", target="b", effect="inhibition", strength=-1.0, study_ids=("S",),
+                    evidence=("biculture",)).validate()

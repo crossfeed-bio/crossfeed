@@ -37,13 +37,25 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .media import alterations
+from .media import alterations, base_key
 
 UNRECORDED = "unrecorded"
 
 # "cell-free supernatant of Bifidobacterium bifidum JCM 1254 grown on lactose (ratio 1:1)". The donor ends
 # where the medium does: at "grown on", a bracket, a list separator, or the end of the sentence.
-DONOR = re.compile(r"(?i)\bsupernatant of\s+(?P<donor>[^.;()]+?)\s*(?=\bgrown on\b|[.;(]|\bwith \d|$)")
+# THE WORDS A STUDY USES FOR IT VARY. Anchored on "supernatant of" alone, this read 180 runs of
+# SMGDB00000024 and none of the 83 in SMGDB00000022 ("was cultured in fresh mBHI and spent medium of
+# Bacteroides caecimuris I48 (ratio 1:1)") or the 4 in SMGDB00000023, so the tool told a reader of a study
+# titled "Growth of 10 OMM members in fresh mBHI and in spent media of other members" that it holds only
+# monocultures (found in review, 2026-12-21).
+_SPENT = r"(?:cell[\s-]free\s+)?(?:supernatant|spent\s+medi(?:um|a)|conditioned\s+medi(?:um|a)|culture\s+filtrate)"
+# A period belongs to the name when a lowercase letter or a digit follows it ("subsp. infantis", "sp.
+# 3_1_23", "str. MWF001") and ends the clause otherwise. Both the body and the terminator have to say so,
+# since the body is lazy: with the terminator alone the donor of
+# "supernatant of Bifidobacterium longum subsp. infantis ATCC 15697" read as "Bifidobacterium longum subsp".
+_NOT_A_NAME_DOT = r"\.(?!\s*[a-z0-9])"
+DONOR = re.compile(r"(?i)\b" + _SPENT + r" of\s+(?P<donor>(?:[^.;()]|\.(?=\s*[a-z0-9]))+?)\s*"
+                   r"(?=\bgrown on\b|[;(]|" + _NOT_A_NAME_DOT + r"|\bwith \d|$)")
 # a strain designation: at least two letters and two digits, however the two are spelled apart
 # ("ATCC 15697", "VPI-5482", "MG1655"). One letter is not enough: "D4" and "M12" are designations of this
 # study's strains too, and a single letter beside a number matches far too much prose.
@@ -51,9 +63,18 @@ _DESIGNATION = re.compile(r"(?i)\b([a-z]{2,})[\s-]*(\d{2,})\b")
 # "collected after 24 h", "harvested in stationary phase". The study's own words are kept, not normalized:
 # a reader of the arc sees what the study said. SMGDB00000024 states none of these.
 _PHASE = r"(?:early[\s-]|mid[\s-]|late[\s-])?(?:exponential|stationary|log|lag)(?:\s+phase)?"
-_WHEN = r"\d+(?:\.\d+)?\s*(?:h|hr|hrs|hours?|min|minutes?|d|days?)\b|" + _PHASE
-COLLECTED = re.compile(r"(?i)supernatant\b[^.;]*?\b(?:collected|harvested|taken|sampled)\b[^.;]*?"
+_WHEN = (r"\d+(?:\.\d+)?\s*(?:h|hr|hrs|hours?|min|minutes?|d|days?|wk|wks|weeks?)\b(?!\s*intervals?)|"
+         + _PHASE)
+# "sampled" is not in the verb list: a description that says the supernatant came from X "and OD was
+# sampled at 3 h intervals for 48 h" then reported the recipient's reading interval as the donor's
+# harvest time, which is a claim about what the medium was (found in review, 2026-12-21).
+_COLLECT = r"(?:collected|harvested|taken|removed|filtered)"
+COLLECTED = re.compile(r"(?i)supernatant\b[^.;]*?\b" + _COLLECT + r"\b[^.;]*?"
                        r"\b(?:after|at|in|during)\s+(?P<when>" + _WHEN + ")")
+# A collection clause whose time this does not understand ("after 2 weeks of batch culture at OD600 1.0"):
+# the field then said `unrecorded` and the report told the reader the study records no collection time,
+# which is false. The study's own words are kept instead, which is what the field holds anyway.
+_COLLECT_CLAUSE = re.compile(r"(?i)supernatant\b[^.;]*?\b" + _COLLECT + r"\b(?P<words>[^.;]{0,80})")
 
 
 @dataclass(frozen=True)
@@ -68,19 +89,36 @@ class SpentMedium:
     carbon_source: str              # what the donor was grown on, from the medium rule; "" where unstated
     collection_time: str            # the study's words, or `unrecorded`
     matched_by: str                 # "name", "designation" or "genus and species"
+    base_medium: str = ""           # `media.base_key` of the run, so a control's base can be compared
 
     @property
     def self_run(self) -> bool:
-        """The donor and the recipient are one node, so the run measures an organism against itself.
+        """The donor and the recipient are the same SPECIES, so the run measures intraspecific competition.
 
         Karoline, 2026-12-20: "The organism grown in its own spent medium would measure intra-specific
-        competition (diagonal of the interaction matrix)", which is not an arc. This is a comparison of
-        nodes and not of names, because the derivation keys species by genus and species: in
-        SMGDB00000024 three Bifidobacterium longum strains grow in the supernatant of Bifidobacterium
-        longum subsp. infantis, which is the same node under a different taxon.
+        competition (diagonal of the interaction matrix)", which is not an arc.
+
+        By species, and the network's nodes are not always species: where mGrowthDB gives a strain its own
+        taxon id the node is that strain, so in SMGDB00000024 Bifidobacterium longum M12 (node
+        `bifidobacterium longum`, its taxon refused as a join key because three strains share it) and
+        Bifidobacterium longum subsp. infantis ATCC 15697 (node `ncbi:391904`) are two nodes of one
+        species, and 15 runs between them are dropped by this rule. That is deliberate under her wording,
+        which is about the organism and not about the node; the docstring claimed the opposite, that this
+        compares nodes, and the reason the report gives says so too (found in review, 2026-12-21).
+        Whether a sibling strain of one species counts as "its own" is hers to settle.
         """
         from .derive import genus_species
         return genus_species(self.recipient) == genus_species(self.donor_strain)
+
+
+def genus_species_of(design) -> str:
+    """The species the donor and the recipient share, for the reason a self run gives.
+
+    The reason said "the organism grown in its own spent medium measures itself", which names one organism
+    while the line beside it names two: in SMGDB00000024 the donor is B. longum subsp. infantis ATCC 15697
+    and the recipients are three other B. longum strains, two nodes of one species (found in review).
+    """
+    return _genus_species(design.recipient) or _genus_species(design.donor_strain)
 
 
 def strains_of(experiments) -> tuple:
@@ -113,8 +151,15 @@ def _names_of(strain: dict) -> set:
 
 
 def _genus_species(name: str) -> str:
+    """Genus and species, with the brackets mGrowthDB writes around a disputed genus removed.
+
+    Its strain records hold "[Clostridium] innocuum" while a description names "Clostridium innocuum I46",
+    so the genus-and-species route missed 32 of SMGDB00000022's runs and said "no strain of the study is
+    Clostridium innocuum I46" with the strain in the list (found in review, 2026-12-21). Only this module
+    strips them: `derive.genus_species` also keys nodes, and a node id is not ours to change here.
+    """
     from .derive import genus_species
-    return genus_species(name)
+    return genus_species((name or "").replace("[", "").replace("]", ""))
 
 
 def _match(phrase: str, strains) -> tuple:
@@ -124,11 +169,19 @@ def _match(phrase: str, strains) -> tuple:
         ("designation", lambda s: bool(_designations(phrase) & _designations(s.get("name") or ""))),
         ("genus and species", lambda s: _genus_species(phrase) == _genus_species(s.get("name") or "")),
     )
+    # A route that reaches SEVERAL strains does not end the search: four records of SMGDB00000013 share
+    # the designation MWF001, so "Comamonas testosteroni MWF001" was refused as ambiguous although its
+    # genus and species place it uniquely (found in review, 2026-12-21). The routes are ordered by how
+    # specific they are, so the first that places exactly one strain wins; where none does, the first
+    # ambiguous one is returned, and `read` refuses it by name.
+    ambiguous = ([], "")
     for how, fits in routes:
         found = [s for s in strains if fits(s)]
-        if found:
+        if len(found) == 1:
             return found, how
-    return [], ""
+        if found and not ambiguous[0]:
+            ambiguous = (found, how)
+    return ambiguous
 
 
 def donor_phrase(experiment: dict) -> str:
@@ -138,15 +191,31 @@ def donor_phrase(experiment: dict) -> str:
 
 
 def collection_time(experiment: dict) -> str:
-    """When the supernatant was collected, in the study's words, or `unrecorded`."""
-    found = COLLECTED.search(" ".join((experiment.get("description") or "").split()))
-    return found.group("when").strip() if found else UNRECORDED
+    """When the supernatant was collected, in the study's words, or `unrecorded`.
+
+    `unrecorded` means the description says nothing about collecting it. Where it does say something this
+    cannot read as a time ("after 2 weeks", "at OD600 of 1.0"), the study's own words are returned rather
+    than `unrecorded`, because the report turns `unrecorded` into "the study records no collection time",
+    which would then be false (found in review, 2026-12-21).
+    """
+    text = " ".join((experiment.get("description") or "").split())
+    found = COLLECTED.search(text)
+    if found:
+        return found.group("when").strip()
+    clause = _COLLECT_CLAUSE.search(text)
+    if clause:
+        words = clause.group("words").strip(" ,")
+        return (clause.group(0)[:clause.group(0).index(words)].split("supernatant", 1)[1].strip() + " "
+                + words).strip() if words else UNRECORDED
+    return UNRECORDED
 
 
 def carbon_source(experiment: dict) -> str:
     """The carbon source the donor was grown on, as the medium rule reads it (#355)."""
     for token in alterations(experiment):
-        if token.startswith("+supernatant of ") and " grown on " in token:
+        # the medium rule writes the study's own words for the supernatant, which vary by study, so the
+        # prefix is matched against all of them and not against "supernatant of" alone
+        if token.startswith("+") and " of " in token and " grown on " in token:
             return token.split(" grown on ", 1)[1]
     return ""
 
@@ -190,7 +259,11 @@ def plain_controls(design, experiments) -> list:
         if not same or (strain.get("name") or "") != design.recipient:
             continue
         sources = {carbon_compound(t[1:]) for t in alterations(exp) if t.startswith("+")}
-        if wanted and wanted in sources:
+        # and the same base medium: the spent medium is the plain one with its carbon gone and a
+        # supernatant added, so the BASE has to be the same one or the ratio carries the difference
+        # between two media (SMGDB00000022 states its monocultures with and without mucin, in a study
+        # whose spent runs state neither; found in review, 2026-12-21)
+        if wanted and wanted in sources and base_key(exp) == design.base_medium:
             found.append(exp)
     return found
 
@@ -211,7 +284,11 @@ def read(experiment: dict, strains) -> tuple:
     found, how = _match(phrase, strains)
     if not found:
         return None, f"no strain of the study is {phrase}, so there is no node to carry the arc"
-    if len({s.get("NCBId") for s in found}) > 1:
+    # EVERY matched record, not every taxon id: SMGDB00000025 holds nine records "CD Strain 289" to
+    # "CD Strain 298" under one taxon id, and SMGDB00000024 three Bifidobacterium longum strains under
+    # taxon 216816, so counting taxa let a phrase that reaches nine organisms pass and silently name the
+    # first of them as the donor (found in review, 2026-12-21).
+    if len(found) > 1:
         return None, (f"{phrase} matches more than one strain of the study "
                       f"({', '.join(sorted(s.get('name') or '' for s in found))})")
     donor, recipient = found[0], members[0]
@@ -222,4 +299,5 @@ def read(experiment: dict, strains) -> tuple:
                        donor_strain=donor.get("name") or "",
                        carbon_source=carbon_source(experiment),
                        collection_time=collection_time(experiment),
-                       matched_by=how), ""
+                       matched_by=how,
+                       base_medium=base_key(experiment)), ""

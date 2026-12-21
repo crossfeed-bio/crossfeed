@@ -5,7 +5,7 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
-from grownet.legend import ARCS, LEFT, TEXT_X, WIDTH, legend_page, legend_svg
+from grownet.legend import ARCS, LEFT, NOTES, TEXT_X, WIDTH, legend_page, legend_svg
 from grownet.model import CAUTIONS, EFFECTS, EVIDENCE, OUTCOMES, QUALITY_FLAGS, STATUSES
 
 SVG_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "legend.svg")
@@ -29,6 +29,49 @@ def test_the_legend_is_well_formed_svg():
 def test_every_value_a_reader_can_meet_is_explained(value):
     # a value the legend does not name is a value a reader cannot look up (as in the viewer's guard, #57)
     assert value.replace("_", " ") in _words(legend_svg()) or value in _words(legend_svg())
+
+
+def test_the_legend_explains_no_caution_the_tool_cannot_emit():
+    """The other direction of the test above, which checks only that every value is explained.
+
+    `culture_level_proxy` was removed from `CAUTIONS` on 2026-12-21 and its paragraph stayed in the
+    legend, and in the shipped `docs/legend.svg` the README links to, so a reader was told an arc might
+    carry a caution no arc can carry and could not tell an unflagged arc from a missing flag. The names
+    are read out of the legend's own note rather than listed here, so the guard cannot go stale.
+    """
+    note = dict(NOTES)["Shown, with a caution"]
+    named = set()
+    for phrase in re.findall(r"([a-z][a-z_ ()]*?): ", note):
+        # the note writes "a and b (max only): ..." as well as "a: ...", and spells a name with spaces
+        # where the arc spells it with underscores
+        bare = re.sub(r"\([^)]*\)", " ", phrase)
+        named |= {part.strip().replace(" ", "_") for part in bare.split(" and ") if part.strip()}
+    assert named, "the caution note no longer names its cautions in the form this reads"
+    vocabulary = set(CAUTIONS) | set(QUALITY_FLAGS) | set(EVIDENCE) | set(OUTCOMES)
+    assert named <= vocabulary, sorted(named - vocabulary)
+    # and it does name the cautions: every one of them, which the parametrized test covers value by value
+    assert set(CAUTIONS) <= named
+
+
+def test_the_legend_says_how_every_kind_of_evidence_is_drawn():
+    """A reader of the legend has only its dash sentence to tell one design from another.
+
+    It enumerated biculture and steady_state as the solid arcs and left out spent_medium, which
+    `cytoscape.line_style` also draws solid: 122 of the 358 arcs of the daily network read, by the
+    legend, as a direct co-culture (found in review, 2026-12-21). The kinds are taken from the style
+    itself, so a kind that changes its line, or a new kind, fails here.
+    """
+    from grownet.cytoscape import line_style
+    from grownet.model import Edge
+    dashed = {kind for kind in EVIDENCE
+              if line_style(Edge(source="a", target="b", effect="inhibition", strength=-1.0,
+                                 evidence=(kind,), study_ids=("S",))) != "SOLID"}
+    solid = set(EVIDENCE) - dashed
+    sentence = next(text for pattern, _, _, _, label, text in ARCS if label == "dropout evidence")
+    for kind in solid:
+        assert kind in sentence, f"{kind} is drawn solid and the legend's dash sentence does not say so"
+    for kind in dashed:
+        assert kind in _words(legend_svg())
 
 
 def test_nothing_is_drawn_outside_the_canvas():
@@ -158,7 +201,19 @@ def test_the_viewer_writes_the_same_graphml_as_the_command_line(tmp_path):
             # three while this fixture carried none of them (found in review)
             "complete": False, "errors": ["first failure", "second failure"],
             "build": {"commit": "abc1234", "run": "1"}}
-    net = records_to_network([record], meta)
+    # A SECOND arc, resting on a spent medium alone, because `collection_time` is the one field /v6 added
+    # and the arc above cannot carry it: `Edge.validate` forbids a time on an arc that does not rest on a
+    # supernatant. With no such arc here both writers skipped the element (`export._data` returns early on
+    # None) and their equality said nothing about it (found in review, 2026-12-21).
+    spent_record = {"source": "ncbi:2", "target": "ncbi:1", "source_name": "Roseburia b",
+                    "target_name": "Blautia a", "effect": "facilitation", "strength": 0.75, "weight": 0.75,
+                    "status": "present", "outcome": "quantified", "metric": "auc",
+                    "evidence": ["spent_medium"], "collection_time": "24 h", "technique": "culture-level od",
+                    "experiments": ["E3", "E4"], "study_id": "S1", "n_with": 3, "n_without": 3,
+                    "metric_with": 1.4, "metric_without": 0.83,
+                    "medium": "WC (+supernatant of roseburia b grown on lactose, -carbon)",
+                    "cultivation_mode": "batch", "community": ["ncbi:1"]}
+    net = records_to_network([record, spent_record], meta)
     doc = json.loads(net.to_json())
     script = tmp_path / "run.js"
     script.write_text(js + f"\nprocess.stdout.write(toGraphML({json.dumps(doc)}));", encoding="utf-8")

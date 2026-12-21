@@ -75,6 +75,14 @@ def _members(exp: dict) -> list:
 REPLICATE_METHOD = ("crossfeed replicate v1: mean log2({metric} in co-culture) minus mean log2({metric} in "
                     "monoculture) over replicate sets; absent when |mean| < k * sd; Welch's t-test "
                     "reported and corrected for multiple testing, not used to decide")
+# The same comparison on a spent-medium run, where there is NO co-culture and no monoculture of two: every
+# such arc carried the sentence above, which says the number is a co-culture against a monoculture, into
+# the JSON, GraphML, the Cytoscape import and the matrix README, while every other surface of the tool
+# said the source was never in the vessel (found in review, 2026-12-21).
+SPENT_METHOD = ("crossfeed replicate v1 (spent medium): mean log2({metric} in the source's cell-free "
+                "supernatant) minus mean log2({metric} in the plain medium on the same carbon source) "
+                "over replicate sets, with the source absent from the vessel; absent when |mean| < k * sd; "
+                "Welch's t-test reported and corrected for multiple testing, not used to decide")
 PRESENT, ABSENT = "present", "absent"
 ABSENCE_THRESHOLD = 1.0    # k: absent when |log2 mean| < k * sd. k = 1 is the mean plus or minus sd rule
 # What a network says about its own statistics. These are the **specified comparison's**: a derivation
@@ -1295,7 +1303,9 @@ def _record(source: str, target: str, c: dict, method: str, quality: list, cauti
         "target_capacity": (capacity or {}).get("value"),
         "target_capacity_unit": (capacity or {}).get("unit", ""),
         "target_capacity_n": (capacity or {}).get("n"),
-        "condition": cond, "method": REPLICATE_METHOD.format(metric=method),
+        "condition": cond,
+        "method": (SPENT_METHOD if interaction.SPENT_MEDIUM in as_evidence(evidence)
+                   else REPLICATE_METHOD).format(metric=method),
         # a list of every kind the arc rests on from v7, so one value from a caller reads as the list of
         # that one and a merge is a union rather than a choice (#367)
         "evidence": list(as_evidence(evidence)), "community": sorted(_identity(identities, m)["id"] for m in community),
@@ -1489,8 +1499,9 @@ def spent_designs(exps, method: str, skipped: list) -> list:
             continue
         if design.self_run:
             skipped.append((f"{design.donor_strain} -> {design.recipient} [{label}]",
-                            "the organism grown in its own spent medium measures itself, which is the "
-                            "diagonal of the interaction matrix and not an arc"))
+                            f"the donor and the recipient are both {spent.genus_species_of(design)}, so "
+                            "this run measures intraspecific competition, the diagonal of the interaction "
+                            "matrix, and not an arc between two organisms"))
             continue
         controls = spent.plain_controls(design, exps)
         if not controls:
@@ -1774,8 +1785,16 @@ def interactions_from_replicates(client, study: dict, exps: list, study_id: str 
     records, skipped = [], []
     if exps and all(len(_members(exp)) < 2 for exp in exps):
         # SMGDB00000015 holds 91 monocultures and nothing else: say so first, not only per replicate
+        # A spent-medium run holds one strain too, and this sentence then told a reader of SMGDB00000022,
+        # a study of 83 such runs, that an interaction needs a co-culture (found in review, 2026-12-21).
+        spent_runs = sum(1 for exp in exps if spent.donor_phrase(exp))
         skipped.append((f"study {study_id}", f"only monocultures ({len(exps)} experiments of one strain each): "
-                        "an interaction needs a co-culture or a community to compare with"))
+                        "an interaction needs a co-culture or a community to compare with"
+                        if not spent_runs else
+                        f"every experiment holds one strain ({len(exps)} of them), of which {spent_runs} "
+                        "grow one organism in another's spent medium: such a run gives an arc where the "
+                        "study also holds that organism's monoculture in the plain medium on the same "
+                        "carbon source, and the reasons below say which ones do not"))
     before_batch = list(exps or ())      # kept for the diagnosis below, not for deriving
     exps = _batch_only(exps, include_non_batch, skipped, method)
     # the second box: media, experiments or studies (#113). Identities and variants are still read from
@@ -2154,13 +2173,20 @@ PROVISIONAL = ("Each interaction compares a species' growth with and without its
                "deviations (the absence threshold, default 1: the mean plus or minus its standard deviation "
                "stays on one side of zero). Welch's t-test, corrected for multiple testing, is shown "
                "as supporting evidence and does not decide; with few replicates, more experiments may change "
-               "any of these results. Three limits of this derivation travel with every network it makes. "
+               "any of these results. Four limits of this derivation travel with every network it makes. "
                "An arc from a community compared with the same community without one member (evidence "
                "dropout) says the removed member affects the target, DIRECTLY OR THROUGH THE OTHERS, so it "
                "is not on its own evidence of an interaction between those two; each such arc is marked. "
                "Every drop-out arc to one target is also computed against the same full-community "
                "measurement, so part of each is how the target fared in that community rather than what "
                "removing this member did; the report counts the arcs that share one. "
+               "An arc from a spent-medium experiment (evidence spent_medium) compares the target grown "
+               "in the source's cell-free supernatant with the target grown in the plain medium on the "
+               "same carbon source, so the source is never in the vessel and the arc is the effect of "
+               "what it left behind, not of the two organisms growing together; and the plain medium "
+               "still holds the carbon source the source consumed while it made that supernatant, so part "
+               "of each such strength is depletion rather than what was left behind, which a carbon-free "
+               "control without supernatant would separate and no study in mGrowthDB holds. "
                "And a gLV coefficient computed from this comparison is a difference of two separately "
                "fitted growth rates divided by one partner mean, which carries the organism's own density "
                "as a confound that no number of replicates removes; gLV mode fits the row instead, which "

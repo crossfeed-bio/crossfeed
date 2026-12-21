@@ -831,3 +831,22 @@ def test_the_payload_and_the_report_name_the_technique_of_the_plateau():
     text = report_text({"network": plain, "resolved": [], "unresolved": [], "studies": [], "errors": [],
                         "skipped": [], "entries": []})
     assert "capacity measured in WC by fc" in text, text
+
+
+def test_the_counts_do_not_count_an_arc_the_grid_does_not_hold():
+    """The page says "N arc(s) that reach it make M cell(s)" and explains the gap as arcs of one pair
+    merging by their median. A spent-medium arc is in no cell at all (the source is absent from the
+    vessel, and a cell multiplies the actor's abundance), and counting it among the arcs that reach the
+    grid had the page explain 90 absences of the daily network as merges. Hand built: two arcs of
+    different pairs, one of each kind, so the grid holds exactly one cell."""
+    net = _net([
+        {"source": "a", "target": "b", "source_name": "Aaa aaa", "target_name": "Bbb bbb",
+         "effect": "inhibition", "strength": -1.0, "status": "present", "outcome": "quantified",
+         "metric": "auc", "evidence": ["biculture"], "study_id": "S1"},
+        {"source": "c", "target": "b", "source_name": "Ccc ccc", "target_name": "Bbb bbb",
+         "effect": "facilitation", "strength": 2.0, "status": "present", "outcome": "quantified",
+         "metric": "auc", "evidence": ["spent_medium"], "study_id": "S1"}])
+    count = matrix.counts(net)
+    assert count["arcs"] == 1, "only the biculture arc reaches the grid"
+    assert count["spent_medium"] == 1, "and the other is counted where the page can name it"
+    assert count["cells"] == len(matrix.cells(net)[0]) == 1

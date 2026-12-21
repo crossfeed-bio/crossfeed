@@ -701,7 +701,7 @@ class SteadyStateDeriver:
     method = METHOD
     no_growth_rule = False
     # it reads chemostat steady states only, so none of the comparison's settings reaches it
-    ignores = ("metric", "rate_method", "rate_window", "include_dropout", "include_non_batch",
+    ignores = ("metric", "rate_method", "rate_window", "include_dropout", "include_spent_medium", "include_non_batch",
                "no_growth_alpha", "no_growth_factor", "capacity_max_fall")
     needs_client = True
     statistics = {
