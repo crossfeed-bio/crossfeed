@@ -56,7 +56,7 @@ from .interaction import (
 )
 from .interaction import DROPOUT as DROPOUT_EVIDENCE
 from .mgrowthdb import MGrowthDBClient, MGrowthDBError
-from .model import MERGED_MEDIUM_UNRECORDED, genus_name
+from .model import MERGED_MEDIUM_UNRECORDED, as_evidence, genus_name
 from .stats import CORRECTIONS, welch
 
 
@@ -1238,7 +1238,7 @@ def bounded_strength(c: dict) -> tuple:
 
 
 def _record(source: str, target: str, c: dict, method: str, quality: list, cautions: list, notes: list,
-            cond: str, evidence: str, community, experiments, study_id, study_meta, identities=None,
+            cond: str, evidence, community, experiments, study_id, study_meta, identities=None,
             mode: str = BATCH, medium: str = "", partner: dict = None, capacity: dict = None,
             collection_time: str | None = None) -> dict:
     """One edge record from a comparison `c` (mean, sd, se, n_with, n_without, outcome, with_log2,
@@ -1296,7 +1296,9 @@ def _record(source: str, target: str, c: dict, method: str, quality: list, cauti
         "target_capacity_unit": (capacity or {}).get("unit", ""),
         "target_capacity_n": (capacity or {}).get("n"),
         "condition": cond, "method": REPLICATE_METHOD.format(metric=method),
-        "evidence": evidence, "community": sorted(_identity(identities, m)["id"] for m in community),
+        # a list of every kind the arc rests on from v7, so one value from a caller reads as the list of
+        # that one and a merge is a union rather than a choice (#367)
+        "evidence": list(as_evidence(evidence)), "community": sorted(_identity(identities, m)["id"] for m in community),
         "experiments": list(experiments),
         "study_id": study_id, **study_meta,
     }
@@ -1981,8 +1983,12 @@ def _merged(arcs: list) -> dict:
                                        if 0 < (unrecorded := sum(1 for a in arcs if not a.get("medium")))
                                        < len(arcs) else []),
             "experiments": union("experiments"), "community": sorted(set(union("community"))),
-            "evidence": (DROPOUT_EVIDENCE if any(a.get("evidence") == DROPOUT_EVIDENCE for a in arcs)
-                         else arcs[0].get("evidence")),
+            # every kind the merged arcs rest on, in EVIDENCE order (Karoline, 2026-12-21, #367: "when a
+            # merged arc is derived from several evidences, then they should all be kept"). It had been
+            # one value, DROPOUT where any merged arc was a drop-out arc and otherwise the first arc's,
+            # which said nothing about the rest; an older file is written that way still, where this list
+            # is collapsed for it (`packaging/publish_all.legacy_evidence`).
+            "evidence": list(as_evidence([v for a in arcs for v in as_evidence(a.get("evidence"))])),
             "condition": "; ".join(c for c in conditions if c),
             "cultivation_mode": "; ".join(dict.fromkeys(a.get("cultivation_mode", "") for a in arcs)),
             "medium": "; ".join(dict.fromkeys(a.get("medium", "") for a in arcs if a.get("medium"))),
@@ -2240,7 +2246,8 @@ def against_other_removals(records) -> None:
     """
     groups: dict = {}
     for r in records:
-        if r.get("evidence") == "dropout" and r.get("strength") is not None and r.get("metric_with") is not None:
+        if DROPOUT_EVIDENCE in as_evidence(r.get("evidence")) and r.get("strength") is not None \
+                and r.get("metric_with") is not None:
             key = (r.get("target"), r.get("study_id"), r.get("medium"), r.get("metric"), r.get("metric_with"))
             groups.setdefault(key, []).append(r)
     for r in records:

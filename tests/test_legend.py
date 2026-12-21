@@ -100,7 +100,11 @@ def test_the_viewer_writes_the_same_graphml_as_the_command_line(tmp_path):
         r"function esc\(s\)\{.*?\}\n", r"function xmlClean\(s\)\{.*?\}\n", r"const GRAPHML_KEYS=\[.*?\];\n",
         # the style's columns (genus, genus_color, line_style, display_weight) and what they are computed from
         r"const flagsOf=[^\n]*\n", r"const GENUS_COLORS=[^\n]*\n", r"const GENUS_QUALIFIERS=[^\n]*\n",
-        r"const cap=[^\n]*\n", r"const genusOf=.*?\};\n", r"const lineStyleOf=.*?\};\n",
+        r"const cap=[^\n]*\n", r"const genusOf=.*?\};\n",
+        # what an arc rests on, which the line style reads: one definition for the whole viewer, so the
+        # style and the panel cannot drift apart (#367)
+        r"const evidenceOf=.*?;\n", r"const restsOn=[^\n]*\n", r"const isIndirect=[^\n]*\n",
+        r"const lineStyleOf=.*?\};\n",
         r"const displayWeightOf=[^\n]*\n", r"const pyFloat=[^\n]*\n",
         r"function graphmlValue\(attr,v,ty\)\{.*?\n\}\n",
         # the graph-level resolver: flat key names over a nested meta (#155 item 4)
@@ -134,7 +138,11 @@ def test_the_viewer_writes_the_same_graphml_as_the_command_line(tmp_path):
               "target_capacity_unit": "Cells/mL", "target_capacity_n": 3,
               "strength_bound": -1.5, "bound_rule": "no-growth rule",
               "medium": "Wilkins-Chalgren Anaerobe Broth (WC)", "cultivation_mode": "batch",
-              "outcome": "quantified", "metric": "integrated:two_stage", "evidence": "biculture",
+              # the fixture is a merged arc (merged_arcs 2), so its evidence holds TWO kinds from /v7:
+              # with one, the two writers' joins ("; " against " ") are the same string and the parity
+              # test cannot see them disagree (#367)
+              "outcome": "quantified", "metric": "integrated:two_stage",
+              "evidence": ["biculture", "dropout"],
               "community": ["ncbi:1", "ncbi:2"], "p_value": 0.0042, "q_value": 0.0068,
               "significance": 2.1675, "effect_over_sd": 2.5, "n_without": 3,
               "supporting_pairs": 1, "merged_pairs": ["Blautia a -> Roseburia b"],

@@ -29,6 +29,7 @@ from .model import (
     KNOWN_SCHEMAS,
     OUTCOMES,
     QUALITY_FLAGS,
+    SCHEMA,
     STATUSES,
     InteractionNetwork,
 )
@@ -210,7 +211,10 @@ SCHEMA_DOC = {
                 "metric": {"type": "string"},
                 "quality": {"type": "array", "items": {"enum": list(QUALITY_FLAGS)}},
                 "notes": {"type": "array", "items": {"type": "string"}},
-                "evidence": {"enum": [*EVIDENCE, None]},
+                # v7: a list of every kind the arc rests on, where it was one value (#367)
+                # v7: a list of every kind the arc rests on, where it was one value; null, as before,
+                # for an arc that records none (#367)
+                "evidence": {"type": ["array", "null"], "items": {"enum": list(EVIDENCE)}},
                 "community": {"type": "array", "items": {"type": "string"}},
                 "cautions": {"type": "array", "items": {"enum": list(CAUTIONS)}},
                 "experiments": {"type": "array", "items": {"type": "string"}},
@@ -358,6 +362,8 @@ def _unknown_keys(lists: dict) -> list:
 # itself, which is exactly the change of meaning that moved the id (AGENTS.md), so the cross-check below
 # must not be applied to a /v0 document.
 _MINUS_LOG10_SCHEMAS = tuple(x for x in KNOWN_SCHEMAS if not x.endswith("/v0"))
+# the ids whose `evidence` holds one value rather than the list v7 made it (#367)
+_ONE_EVIDENCE_SCHEMAS = tuple(x for x in KNOWN_SCHEMAS if x != SCHEMA)
 
 
 def validate_document(doc, notes: list = None) -> list:
@@ -452,8 +458,17 @@ def validate_document(doc, notes: list = None) -> list:
             problems.append(f"edges[{i}] experiments must be a list of experiment ids")
         if e.get("outcome") is not None and e.get("outcome") not in OUTCOMES:
             problems.append(f"edges[{i}] outcome {e.get('outcome')!r} not in {OUTCOMES}")
-        if e.get("evidence") is not None and e.get("evidence") not in EVIDENCE:
-            problems.append(f"edges[{i}] evidence {e.get('evidence')!r} not in {EVIDENCE}")
+        # From v7 the field is a list; a document of an older id holds one value and is read as the list
+        # of that one (`model.as_evidence`), so each id is checked against the type its own readers wrote
+        # and a file cannot carry the other form unnoticed (#367).
+        evidence = e.get("evidence")
+        if doc.get("schema") in _ONE_EVIDENCE_SCHEMAS:
+            if evidence is not None and evidence not in EVIDENCE:
+                problems.append(f"edges[{i}] evidence {evidence!r} not in {EVIDENCE}")
+        elif evidence is not None and (isinstance(evidence, str) or not isinstance(evidence, (list, tuple))
+                                       or any(v not in EVIDENCE for v in evidence)):
+            problems.append(f"edges[{i}] evidence {evidence!r} must be a list of {EVIDENCE}, which is "
+                            f"what {doc.get('schema')} declares")
         community = e.get("community", [])
         if not isinstance(community, (list, tuple)) or not all(isinstance(m, str) for m in community):
             problems.append(f"edges[{i}] community must be a list of node ids")

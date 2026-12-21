@@ -300,7 +300,8 @@ With Cytoscape running, `grownet derive SMGDB00000004 --live --to-cytoscape` pos
 into the open session through CyREST on `127.0.0.1:1234` (`--cytoscape-port` changes the port), and the
 local page has a "Send to Cytoscape" button that sends the network it already computed. The edge and node
 attributes become columns, so effect, weight, status, quality, the study ids and the experiments are there
-for filtering; the evidence (biculture or dropout) is Cytoscape's `interaction` column, and nodes carry a
+for filtering; the evidence, joined by "; " where an arc rests on several kinds, is Cytoscape's
+`interaction` column, and nodes carry a
 `genus` column.
 
 Every arc carries `p_value`, `q_value` and `significance` as columns, empty where there was no test: an
@@ -320,7 +321,7 @@ When Cytoscape is not running, the command says so and names the port instead of
 ## The output format
 
 `derive` emits one JSON document: the neutral interaction network. Its `schema` field names the format,
-`grownet.interaction_network/v6`, after `/v5` in 0.6.0, `/v4` in 0.5.0 and `/v3` in 0.3.0 and 0.4.0. It moved to `/v1` in 0.2.0 because `significance` changed
+`grownet.interaction_network/v7`, after `/v5` in 0.6.0, `/v4` in 0.5.0 and `/v3` in 0.3.0 and 0.4.0. It moved to `/v1` in 0.2.0 because `significance` changed
 meaning, from the corrected p-value to -log10 of it, and a reader that branches on the id would otherwise
 misread those numbers; it moved to `/v2` and then `/v3` because optional edge fields were added and an
 installed 0.2.0 builds its edges from every field a document carries, so it has to read the daily network
@@ -334,6 +335,10 @@ strains a genus node stands for with Merge to genus. It moved to `/v6` for one a
 `collection_time`, when the supernatant a spent-medium arc rests on was taken off the organism that made
 it, or `unrecorded` where the study says nothing: how long that organism grew first changes what it
 leaves behind, so two arcs from supernatants collected at different times are not the same measurement.
+It moved to `/v7` because `evidence` holds a LIST of every kind of comparison an arc rests on, where it
+held one value: merging crosses evidence, so a merged arc could rest on a co-culture comparison and on a
+supernatant at once and had to name one of them, leaving the rest unsaid. Every arc carries a list now,
+one kind long where it rests on one, so no reader branches on the type.
 Files from 0.1.x
 (`/v0`) and 0.2.x (`/v1`) are still valid, and `grownet validate` names the version it read. It is the contract downstream tools
 read, and it is pinned by a JSON Schema at
@@ -349,7 +354,7 @@ studies and each study's own median, and `without_a_rate`, the organisms that ha
 
 ```json
 {
-  "schema": "grownet.interaction_network/v6",
+  "schema": "grownet.interaction_network/v7",
   "meta": {"tool": "grownet", "tool_version": "0.1.0", "derived_on": "2026-09-27",
            "derived_at": "2026-09-27T14:15:53+02:00", "source_db": "mGrowthDB (live)",
            "settings": {"metric": "auc", "...": "..."}, "data": {"...": "..."}},
@@ -382,7 +387,7 @@ studies and each study's own median, and `without_a_rate`, the organisms that ha
       "metric": "auc",
       "quality": [],
       "notes": ["monoculture replicate BH_14 left out: implausible spike, ..."],
-      "evidence": "biculture",
+      "evidence": ["biculture"],
       "community": ["ncbi:411483", "ncbi:476272"],
       "cautions": ["two_replicates", "conditions_unverified"],
       "experiments": ["EMGDB000000031", "EMGDB000000027"],
@@ -432,10 +437,12 @@ source than with it (2026-11-14). For an
 obligate or abolished edge, the count on the side without growth is its replicates without growth. A
 comparison whose set was emptied by exclusions (every replicate spiked, for example) says nothing about
 growth; it is skipped with a reason rather than read as obligate. `evidence`
-says what the edge was derived from: `biculture` (a species alone against
-the same species with one partner, a direct interaction) or `dropout` (a full community against the
+is the list of what the edge was derived from, each kind named once: `biculture` (a species alone against
+the same species with one partner, a direct interaction), `dropout` (a full community against the
 community without the source species, so the effect is not necessarily direct; strictly a hyper-arc,
-kept as an arc), or `null` when unknown; `community` lists the node ids of the community it came from.
+kept as an arc), `steady_state` and `spent_medium`. An arc from a single comparison carries one kind and a
+merged arc carries each of its own; the list is empty when nothing is recorded. `community` lists the node
+ids of the community it came from.
 `experiments` lists the ids of the mGrowthDB experiments whose replicates the edge compares, so edges that
 share replicates (every drop-out arc of one design shares the full community) can be recognized.
 These fields are optional, so documents without them stay valid.

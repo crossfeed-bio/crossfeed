@@ -20,6 +20,16 @@ content.
 
 ### Added
 
+- **`evidence` is a list, and the format id moves to `grownet.interaction_network/v7`** (#367). A merged
+  arc keeps every kind of comparison it rests on, which is Karoline's decision of 2026-12-21: "when a
+  merged arc is derived from several evidences, then they should all be kept, so evidence becomes an
+  array". It had named one, `dropout` where any arc merged into it was a drop-out arc and otherwise the
+  first arc's, so an arc half built from a supernatant could read as a co-culture arc. Every arc carries a
+  list now, one kind long where it rests on one, so no reader branches on the type. GraphML and Cytoscape
+  take the kinds joined by "; ", since neither holds a list in an attribute. The daily artifact's older
+  files are written with the one value they always held, by that same rule, and an arc resting on a kind
+  those readers do not know is left out whole rather than collapsed into one they do.
+
 - **No `culture_level_proxy` caution** (#371). An arc built on a whole-culture optical density carried one
   while this release was being built. The arc's `technique` field already names what the curves were, and
   only a spent-medium comparison reads such a curve at all, so the caution said again what two other fields

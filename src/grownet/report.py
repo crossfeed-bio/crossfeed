@@ -79,7 +79,7 @@ def shared_references(edges) -> list:
     """
     from collections import Counter
     groups = Counter((e.target, tuple(e.study_ids), e.medium, e.metric, e.metric_with) for e in edges
-                     if e.evidence == "dropout" and e.metric_with is not None)
+                     if "dropout" in e.evidence and e.metric_with is not None)
     return sorted(((t, ids, medium, n) for (t, ids, medium, _m, _w), n in groups.items() if n >= 2),
                   key=lambda g: (-g[3], g[0]))
 
@@ -94,12 +94,12 @@ def opposed_designs(edges) -> list:
     """
     by_pair = {}
     for e in edges:
-        if e.evidence in ("biculture", "dropout") and e.effect in ("facilitation", "inhibition"):
+        if e.evidence in (("biculture",), ("dropout",)) and e.effect in ("facilitation", "inhibition"):
             by_pair.setdefault((e.source, e.target), []).append(e)
     out = []
     for (source, target), arcs in sorted(by_pair.items()):
-        alone = {a.effect for a in arcs if a.evidence == "biculture"}
-        inside = {a.effect for a in arcs if a.evidence == "dropout"}
+        alone = {a.effect for a in arcs if a.evidence == ("biculture",)}
+        inside = {a.effect for a in arcs if a.evidence == ("dropout",)}
         if any(x != y for x in alone for y in inside):
             out.append((source, target, sorted(arcs, key=lambda a: (a.evidence, a.medium))))
     return out
@@ -115,7 +115,7 @@ def _design_lines(net, shown) -> list:
                      "the pair alone and the pair among others pull opposite ways, which is what a "
                      "higher-order interaction looks like, and gLV has no term for it:")
         for source, target, arcs in opposed:
-            each = "; ".join(f"{a.effect} {a.strength:+.2f} ({a.evidence}"
+            each = "; ".join(f"{a.effect} {a.strength:+.2f} ({'; '.join(a.evidence)}"
                              + (f", q {a.q_value:.2g}" if a.q_value is not None else "")
                              + (f", {a.medium}" if a.medium else "") + ")"
                              for a in arcs if a.strength is not None)
@@ -149,7 +149,7 @@ def _edge_line(net, e) -> str:
     else:
         # "with / without" is the partner present or absent; on a spent-medium arc both sides hold the
         # same one organism and what differs is the medium, so the sides are named for what they are
-        sides = ("in the spent medium", "in the plain medium") if e.evidence == SPENT_MEDIUM \
+        sides = ("in the spent medium", "in the plain medium") if e.evidence == (SPENT_MEDIUM,) \
             else ("with", "without")
         parts.append(f"replicates {e.n_with if e.n_with is not None else '?'} {sides[0]} / "
                      f"{e.n_without if e.n_without is not None else '?'} {sides[1]}")
@@ -201,7 +201,7 @@ def _edge_line(net, e) -> str:
         # "with / without" is the partner present or absent, which a spent-medium arc does not compare:
         # there the two sides are the spent medium and the plain one, and the partner is in neither (#360)
         line = (f"{name[e.target]} at {e.metric_with:.4g} in the spent medium / {e.metric_without:.4g} "
-                f"in the plain medium ({e.metric})" if e.evidence == SPENT_MEDIUM else
+                f"in the plain medium ({e.metric})" if e.evidence == (SPENT_MEDIUM,) else
                 f"{name[e.target]} at {e.metric_with:.4g} with / {e.metric_without:.4g} without "
                 f"({e.metric})")
         if fitted:
@@ -219,9 +219,9 @@ def _edge_line(net, e) -> str:
     if e.medium:
         parts.append(f"medium {e.medium}")
     parts.append("study " + " ".join(e.study_ids))
-    if e.evidence == "dropout":
+    if "dropout" in e.evidence:
         parts.append("drop-out community, possibly indirect")
-    if e.evidence == SPENT_MEDIUM:
+    if e.evidence == (SPENT_MEDIUM,):
         # the design in words, so a reader of the report knows what was compared with what without
         # opening the network file: the donor, the recipient, the carbon source (in the medium above) and
         # the control, which is the second experiment listed (#360)

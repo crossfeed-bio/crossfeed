@@ -472,10 +472,24 @@ without spent-medium evidence is invalid: it would say a supernatant it does not
 
 A merged arc carries a collection time only where every arc merged into it rests on a supernatant. Merging
 crosses evidence (Karoline, 2026-09-27), so a merge can mix a spent-medium arc with a co-culture one, and
-the result is then not a spent-medium arc. **Open question for the humans**: what a merged arc should say
-about evidence of several kinds at all, now that there are four values. Today it says `dropout` if any arc
-is a drop-out arc and otherwise the first arc's, which can read as a co-culture arc an arc half built from
-a supernatant.
+the result is then not a spent-medium arc.
+
+**Evidence of several kinds, settled 2026-12-21** (#367, the id moved to `/v7` with it). Karoline: "when a
+merged arc is derived from several evidences, then they should all be kept, so evidence becomes an array."
+The field had held one value, `dropout` where any arc merged in was a drop-out arc and otherwise the first
+arc's, so an arc half built from a supernatant could read as a co-culture arc. It holds the list of every
+kind now, in `EVIDENCE` order, on every arc and not only on a merged one: a field whose type depends on the
+arc makes every reader branch, and nothing else in the format says which arcs were merged before a reader
+reads it. The list does not stop the merge, so a pair measured both ways is still one arc whose strength
+averages two measurements with different controls; it says so rather than hiding half of it. Keeping such
+pairs apart is the other half of the question and is not done (option 2 of #367).
+
+A format before `/v7` is written with the one value it always held, by its own rule, and an arc resting on
+a kind those readers do not know is left out whole rather than collapsed into one they do: collapsing it
+would tell them it rests on a co-culture alone (`packaging/publish_all.legacy_evidence`). Measured live on
+2026-12-21 over the whole of mGrowthDB, merged: 323 arcs, 2 of them resting on a co-culture comparison and
+a drop-out comparison at once, and the `/v3`, `/v4` and `/v5` files hold 233 arcs each with those 2 written
+as `dropout`, exactly as before the move.
 
 **What an installed copy is served.** A reader validates `evidence` against its own list of values and
 reports one outside it as a problem, not a note, so a single spent-medium arc in the file it fetches makes
@@ -860,14 +874,11 @@ pooled into one equation (`subcommunity.pool`), numpy 2.2.6 and scipy 1.13.0:
 
 ## Open decisions
 
-- **What a merged arc says when it mixes evidence of several kinds** (2026-12-20, with the spent-media
-  feature). Merging crosses evidence, which Karoline settled on 2026-09-27, and a merged arc states one
-  value: `dropout` if any merged arc is a drop-out arc, otherwise the first arc's. With `spent_medium` as a
-  fourth value that can label an arc `biculture` when half of it rests on an organism grown in another
-  organism's supernatant, a different measurement with a different control, which this release keeps out of
-  the adjacency matrix on purpose. Three options: leave it, with `experiments` and `condition` carrying the
-  detail; do not merge across this one, so spent-medium arcs merge only with each other; or let a merged
-  arc name several, which changes what the field means and moves the format id with it.
+- **Settled 2026-12-21 (#367): a merged arc keeps every kind of evidence it rests on.** Karoline: "when a
+  merged arc is derived from several evidences, then they should all be kept, so evidence becomes an
+  array." The field is a list on every arc and the id moved to `/v7`; see the format section above. What is
+  NOT settled is whether such pairs should merge at all, which was option 2 of that issue: the list says
+  what a merged arc rests on, and a pair measured both in co-culture and in a supernatant is still one arc.
 - **Settled 2026-10-12 (#266): one format bump to `/v4`.** Karoline: "for 1-6, go with your
   recommendations", which for this item was one bump to `grownet.interaction_network/v4` with
   `metric_unit`, `window` and `window_unit` on the edge, and a node field `taxon_id_refused` beside

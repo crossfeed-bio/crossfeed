@@ -141,7 +141,7 @@ def cells(net: InteractionNetwork) -> tuple:
     """
     measured, censored = {}, {}
     for edge in net.edges:
-        if SPENT_MEDIUM in (edge.evidence or ""):
+        if SPENT_MEDIUM in edge.evidence:
             # a spent-medium arc is the effect of what the source left behind, measured with the source
             # absent from the vessel. A gLV coefficient multiplies the actor's abundance, and here that
             # abundance is zero, so such an arc is not a coefficient of this matrix at all: it is left out
@@ -166,7 +166,7 @@ def cells(net: InteractionNetwork) -> tuple:
 
 def spent_medium_arcs(net: InteractionNetwork) -> int:
     """How many arcs of this network come from a spent-medium design, which this matrix leaves out."""
-    return sum(1 for e in net.edges if SPENT_MEDIUM in (e.evidence or "") and e.status != "absent")
+    return sum(1 for e in net.edges if SPENT_MEDIUM in e.evidence and e.status != "absent")
 
 
 def media(net: InteractionNetwork) -> list:
@@ -195,7 +195,7 @@ def dropout_arcs(net: InteractionNetwork) -> int:
     derived by default, so the files say how many are in them and which switch leaves them out.
     """
     return sum(1 for e in net.edges
-               if (e.evidence == "dropout" or "dropout" in (e.evidence or "")) and e.status != "absent")
+               if "dropout" in e.evidence and e.status != "absent")
 
 
 def counts(net: InteractionNetwork) -> dict:
@@ -656,7 +656,7 @@ def matrix_about(net: InteractionNetwork, csv_name: str = "grownet_matrix.csv") 
         _, conflicting = cells(net)
         designs = {}
         for affected_id, actor_id in conflicting:
-            kinds = sorted({e.evidence or "unknown" for e in net.edges
+            kinds = sorted({"; ".join(e.evidence) or "unknown" for e in net.edges
                             if e.target == affected_id and e.source == actor_id})
             designs[(_label(net.nodes[affected_id]), _label(net.nodes[actor_id]))] = (
                 "across designs: " + " and ".join(kinds) if len(kinds) > 1
@@ -1198,7 +1198,7 @@ def _pair_values(net: InteractionNetwork, rates: dict = None, home: dict = None)
             if name and name not in unit_media:
                 unit_media.append(name)
         # the drop-out arcs in the cell, which the README counts rather than the network's (found in review)
-        if "dropout" in (edge.evidence or ""):
+        if "dropout" in edge.evidence:
             entry.setdefault("dropout", {}).setdefault(unit, 0)
             entry["dropout"][unit] += 1
         # an arc in the cell that records no medium: a cell of WC and such an arc read as of WC alone

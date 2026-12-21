@@ -505,7 +505,10 @@ EDGE_ATTRIBUTES = {
              "systematic. A starting density is reported and never matched on: the two sides of a "
              "comparison are not meant to begin at the same density, so refusing a comparison for that "
              "would discard measurements rather than confounds",
-    "evidence": "spent_medium (the target grown in the source's cell-free supernatant against the target "
+    "evidence": "every kind of comparison the arc rests on, as a list: one kind for an arc from a single "
+                "comparison, and each of them for a merged arc, which no longer names one and leaves the "
+                "rest unsaid. The kinds are "
+                "spent_medium (the target grown in the source's cell-free supernatant against the target "
                 "grown in the plain medium on the same carbon source: the source is not in the vessel, so "
                 "the arc is the effect of what it left behind, and it is not a gLV coefficient and not in "
                 "the adjacency matrix), biculture (monoculture against a two-member co-culture: a direct "
@@ -678,8 +681,8 @@ MERGED_ATTRIBUTES = (
     # merging crosses techniques (#305)
     (("condition", "cultivation_mode", "medium", "technique"),
      "every distinct value, joined by \"; \": a merge crosses conditions, media and techniques"),
-    (("evidence",), "dropout when any merged arc is a drop-out arc, since the merged arc may then act through "
-                    "a third species; otherwise the merged arcs' evidence"),
+    (("evidence",), "every kind the merged arcs rest on, each named once. A merged arc that holds dropout "
+                    "may act through a third species, whatever else it holds"),
     (("collection_time",), "every distinct collection time, joined by \"; \", where every merged arc rests "
                            "on a supernatant; empty as soon as one of them does not, since the merged arc "
                            "then rests on more than a supernatant and a time on it would name a collection "

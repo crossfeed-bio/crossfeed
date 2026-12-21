@@ -951,7 +951,7 @@ class SteadyStateDeriver:
                         "strength_bound": None,
                         "bound_rule": ("no ratio: at this partner level the fitted row puts the organism's "
                                        "net growth at or below zero" if strength is None else ""),
-                        "metric": METRIC, "method": METHOD, "evidence": "steady_state",
+                        "metric": METRIC, "method": METHOD, "evidence": ["steady_state"],
                         "quality": [], "cautions": [], "notes": notes,
                         "cultivation_mode": "chemostat", "medium": group["medium"], "condition": label,
                         # how the target was measured: one technique per organism within a fit (`_by_technique`)

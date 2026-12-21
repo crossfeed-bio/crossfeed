@@ -56,7 +56,7 @@ def base_url(port: int = PORT) -> str:
 
 def line_style(edge) -> str:
     """The dash pattern of an arc: one column, because Cytoscape maps one column per property."""
-    dropout = edge.evidence == "dropout"
+    dropout = "dropout" in edge.evidence
     single = "single_replicate" in edge.quality
     if dropout and single:
         return "DASH_DOT"
@@ -112,7 +112,7 @@ def network_json(net: InteractionNetwork, name: str = "grownet") -> dict:
         data = {"source": edge.source, "target": edge.target,
                 # the interaction column decides whether Cytoscape's merge collapses parallel edges, so
                 # it carries the evidence: a biculture arc and a drop-out arc for one pair stay apart
-                "interaction": edge.evidence or "interaction",
+                "interaction": "; ".join(edge.evidence) or "interaction",
                 "effect": edge.effect, "strength": edge.strength, "weight": edge.weight,
                 "effect_over_sd": edge.effect_over_sd, "status": edge.status or "undetermined",
                 "outcome": edge.outcome or "", "sd": edge.sd, "se": edge.se,

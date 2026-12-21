@@ -1483,7 +1483,7 @@ class IntegratedDeriver:
                         "strength_bound": None,
                         "bound_rule": (SUPPRESSED_RULE if strength is None else ""),
                         "metric": METRIC,
-                        "method": METHOD, "evidence": "biculture",
+                        "method": METHOD, "evidence": ["biculture"],
                         "quality": quality, "cautions": cautions, "notes": list(row_notes),
                         "cultivation_mode": cultivation(exp),
                         "medium": medium, "condition": exp.get("name", ""),

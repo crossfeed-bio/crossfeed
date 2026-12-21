@@ -478,21 +478,25 @@ function countsText(e){
 }
 // Evidence is a separate axis from the sign: it says whether the arc is a direct comparison or a
 // drop-out, which may act through a third species. It never reuses the color, dash, or head.
-const isIndirect=e=>String(e.evidence||"")==="dropout";
-function evidenceTag(e){const v=String(e.evidence||"");
-  if(v==="dropout")return "indirect (drop-out)";
-  if(v==="biculture")return "direct (mono vs bi-culture)";
-  if(v==="steady_state")return "effective (sub-community steady states)";
-  if(v==="spent_medium")return "spent medium (the source's supernatant)";
-  return "";}
-const isSpentMedium=e=>String(e.evidence||"")==="spent_medium";
+// The field holds a LIST of every kind the arc rests on, a merged arc's often more than one. A file of an
+// older format holds one value, and this reads either as the list it means, so the viewer opens both.
+const evidenceOf=e=>Array.isArray(e.evidence)?e.evidence.map(String)
+  :(e.evidence?[String(e.evidence)]:[]);
+const restsOn=(e,v)=>evidenceOf(e).indexOf(v)>=0;
+const isIndirect=e=>restsOn(e,"dropout");
+const EVIDENCE_WORDS={dropout:"indirect (drop-out)",biculture:"direct (mono vs bi-culture)",
+  steady_state:"effective (sub-community steady states)",
+  spent_medium:"spent medium (the source's supernatant)"};
+function evidenceTag(e){return evidenceOf(e).map(v=>EVIDENCE_WORDS[v]||v).join("; ");}
+const isSpentMedium=e=>restsOn(e,"spent_medium");
 function evidenceNote(e){
-  if(isSpentMedium(e))return "the target grown in the source's cell-free supernatant against the target in "
-    +"the plain medium on the same carbon source: the source was not in the vessel, so this is the effect "
-    +"of what it left behind, and it is not a gLV coefficient and not in the adjacency matrix";
-  return isIndirect(e)
-  ? "from a drop-out community, so the source may act through a third species; strictly a hyper-arc"
-  : "";}
+  const notes=[];
+  if(isSpentMedium(e))notes.push("the target grown in the source's cell-free supernatant against the target "
+    +"in the plain medium on the same carbon source: the source was not in the vessel, so this is the effect "
+    +"of what it left behind, and it is not a gLV coefficient and not in the adjacency matrix");
+  if(isIndirect(e))notes.push("from a drop-out community, so the source may act through a third species; "
+    +"strictly a hyper-arc");
+  return notes.join(". ");}
 
 function edgeTip(e){
   return `<b>${esc(nodeName(e.source))} &rarr; ${esc(nodeName(e.target))}</b><br>${esc(e.effect)} ${strengthText(e)}`+
@@ -613,7 +617,7 @@ function save(name,text,type){const b=new Blob([text],{type}),u=URL.createObject
 const GRAPHML_KEYS=[["g_tool", "graph", "tool", "string"], ["g_tool_version", "graph", "tool_version", "string"], ["g_derived_on", "graph", "derived_on", "string"], ["g_derived_at", "graph", "derived_at", "string"], ["g_provisional", "graph", "provisional", "string"], ["g_absence_rule", "graph", "absence_rule", "string"], ["g_absence_k", "graph", "absence_k", "double"], ["g_absence_count", "graph", "absence_count", "int"], ["g_hidden", "graph", "hidden", "string"], ["g_statistics_test", "graph", "statistics_test", "string"], ["g_schema", "graph", "schema", "string"], ["g_schema_url", "graph", "schema_url", "string"], ["g_source_db", "graph", "source_db", "string"], ["g_studies", "graph", "studies", "string"], ["g_project_url", "graph", "project_url", "string"], ["g_display_columns", "graph", "display_columns", "string"], ["g_complete", "graph", "complete", "boolean"], ["g_errors", "graph", "errors", "string"], ["g_build_commit", "graph", "build_commit", "string"], ["n_name", "node", "name", "string"], ["n_label", "node", "label", "string"], ["n_taxonomy", "node", "taxonomy", "string"], ["n_model_ref", "node", "model_ref", "string"], ["n_taxon_id", "node", "taxon_id", "string"], ["n_taxon_id_refused", "node", "taxon_id_refused", "string"], ["n_merged_nodes", "node", "merged_nodes", "string"], ["n_species", "node", "species", "string"], ["n_identity", "node", "identity", "string"], ["n_genus", "node", "genus", "string"], ["n_genus_color", "node", "genus_color", "string"], ["e_effect", "edge", "effect", "string"], ["e_strength", "edge", "strength", "double"], ["e_significance", "edge", "significance", "double"], ["e_q_value", "edge", "q_value", "double"], ["e_condition", "edge", "condition", "string"], ["e_method", "edge", "method", "string"], ["e_study_ids", "edge", "study_ids", "string"], ["e_p_value", "edge", "p_value", "double"], ["e_weight", "edge", "weight", "double"], ["e_effect_over_sd", "edge", "effect_over_sd", "double"], ["e_status", "edge", "status", "string"], ["e_sd", "edge", "sd", "double"], ["e_se", "edge", "se", "double"], ["e_n_with", "edge", "n_with", "int"], ["e_n_without", "edge", "n_without", "int"], ["e_outcome", "edge", "outcome", "string"], ["e_metric", "edge", "metric", "string"], ["e_quality", "edge", "quality", "string"], ["e_notes", "edge", "notes", "string"], ["e_evidence", "edge", "evidence", "string"], ["e_community", "edge", "community", "string"], ["e_cautions", "edge", "cautions", "string"], ["e_experiments", "edge", "experiments", "string"], ["e_cultivation_mode", "edge", "cultivation_mode", "string"], ["e_medium", "edge", "medium", "string"], ["e_partner_abundance", "edge", "partner_abundance", "double"], ["e_partner_abundance_unit", "edge", "partner_abundance_unit", "string"], ["e_partner_abundance_n", "edge", "partner_abundance_n", "int"], ["e_metric_with", "edge", "metric_with", "double"], ["e_metric_without", "edge", "metric_without", "double"], ["e_target_capacity", "edge", "target_capacity", "double"], ["e_target_capacity_unit", "edge", "target_capacity_unit", "string"], ["e_target_capacity_n", "edge", "target_capacity_n", "int"], ["e_strength_bound", "edge", "strength_bound", "double"], ["e_bound_rule", "edge", "bound_rule", "string"], ["e_coefficient", "edge", "coefficient", "double"], ["e_coefficient_unit", "edge", "coefficient_unit", "string"], ["e_fit_r2", "edge", "fit_r2", "double"], ["e_fit_condition", "edge", "fit_condition", "double"], ["e_fit_null_r2", "edge", "fit_null_r2", "double"], ["e_fit_window_share", "edge", "fit_window_share", "double"], ["e_rate_mismatch_to_zero", "edge", "rate_mismatch_to_zero", "double"], ["e_coefficient_sd", "edge", "coefficient_sd", "double"], ["e_coefficient_n", "edge", "coefficient_n", "int"], ["e_coefficient_sd_from_rate_stage", "edge", "coefficient_sd_from_rate_stage", "double"], ["e_se_replicates", "edge", "se_replicates", "double"], ["e_se_rate_stage", "edge", "se_rate_stage", "double"], ["e_se_rate_selection", "edge", "se_rate_selection", "double"], ["e_rate_selection_spread", "edge", "rate_selection_spread", "double"], ["e_metric_unit", "edge", "metric_unit", "string"], ["e_window", "edge", "window", "double"], ["e_window_unit", "edge", "window_unit", "string"], ["e_vs_other_removals", "edge", "vs_other_removals", "double"], ["e_technique", "edge", "technique", "string"], ["e_collection_time", "edge", "collection_time", "string"], ["e_rate_stage_method", "edge", "rate_stage_method", "string"], ["e_rate_stage_n", "edge", "rate_stage_n", "int"], ["e_merged_arcs", "edge", "merged_arcs", "int"], ["e_strength_range", "edge", "strength_range", "string"], ["e_supporting_pairs", "edge", "supporting_pairs", "int"], ["e_merged_pairs", "edge", "merged_pairs", "string"], ["e_line_style", "edge", "line_style", "string"], ["e_display_weight", "edge", "display_weight", "double"]];
 // the columns the grownet Cytoscape style maps, as grownet.cytoscape computes them (line_style,
 // display_weight, genus_color), so a GraphML file from here takes the style as one from the tool does
-const lineStyleOf=e=>{const drop=e.evidence==="dropout", one=flagsOf(e).includes("single_replicate");
+const lineStyleOf=e=>{const drop=isIndirect(e), one=flagsOf(e).includes("single_replicate");
   return drop&&one?"DASH_DOT":drop?"LONG_DASH":one?"DOT":"SOLID";};
 const displayWeightOf=e=>e.outcome==="obligate"||e.outcome==="abolished"?8.0:Number(e.weight||0);
 const pyFloat=x=>Number.isInteger(x)?x.toFixed(1):String(x);     // as Python's str() writes a float
@@ -623,7 +627,9 @@ function graphmlValue(attr,v,ty){
   // under identity "name" is a lowercase species name with a space in it: the space-joined form could
   // not be split back on 115 of 145 arcs of the default corpus (#245). grownet.export does the same, and
   // test_legend.py compares the two routes byte for byte.
-  if(Array.isArray(v))return v.join(attr==="notes"||attr==="merged_pairs"||attr==="community"||attr==="merged_nodes"?"; ":" ");
+  // "evidence" joins with "; " as well, from /v7, where it holds every kind the arc rests on and
+  // grownet.export writes the same string
+  if(Array.isArray(v))return v.join(attr==="notes"||attr==="merged_pairs"||attr==="community"||attr==="merged_nodes"||attr==="evidence"?"; ":" ");
   // a double whose value happens to be whole is still written as a float, the way Python's str() does:
   // 2.4e8 is "240000000.0" and not "240000000", or a reader diffing the two routes sees a difference
   // that is not there (#155 item 4)

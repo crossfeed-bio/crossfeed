@@ -27,7 +27,7 @@ SPENT = {"source": "a", "target": "b", "source_name": "A", "target_name": "B", "
 def test_the_v6_field_reaches_the_file_graphml_cytoscape_and_validation():
     net = records_to_network([SPENT])
     doc = net.to_dict()
-    assert doc["schema"] == SCHEMA == "grownet.interaction_network/v6"
+    assert doc["schema"] == SCHEMA
     assert doc["edges"][0]["collection_time"] == "stationary phase"
     notes = []
     assert validate_document(doc, notes) == [] and not [n for n in notes if "declare" in n], notes
@@ -54,7 +54,7 @@ def test_a_collection_time_on_an_arc_that_rests_on_no_supernatant_is_a_problem()
     not happen, and a reader filtering on the field would take such an arc for a spent-medium one."""
     doc = records_to_network([{**SPENT, "evidence": "biculture"}]).to_dict()
     problems = validate_document(doc)
-    assert problems and "collection_time 'stationary phase' on evidence 'biculture'" in problems[0]
+    assert problems and "collection_time 'stationary phase' on evidence ('biculture',)" in problems[0]
     assert records_to_network([{**SPENT, "evidence": "biculture"}]).edges[0].validate()
     # and the same arc with no time is fine: the field is optional, not required of every arc
     assert validate_document(records_to_network(
@@ -84,11 +84,13 @@ def test_a_merged_arc_carries_a_collection_time_only_where_every_arc_rests_on_a_
                 "quality": [], "cautions": [], "notes": [], "community": []}
     both = _merged([arc("spent_medium", "stationary phase", 1.0),
                     arc("spent_medium", "stationary phase", 2.0)])
-    assert (both["collection_time"], both["evidence"]) == ("stationary phase", "spent_medium")
+    assert (both["collection_time"], both["evidence"]) == ("stationary phase", ["spent_medium"])
     two = _merged([arc("spent_medium", "24 h", 1.0), arc("spent_medium", "stationary phase", 2.0)])
     assert two["collection_time"] == "24 h; stationary phase"
     mixed = _merged([arc("spent_medium", "stationary phase", 1.0), arc("biculture", None, 2.0)])
     assert mixed["collection_time"] is None, "no time on an arc that is no longer a spent-medium arc"
+    # and from /v7 it says so: the merged arc keeps both kinds, where it had named one (#367)
+    assert mixed["evidence"] == ["biculture", "spent_medium"]
     # which keeps every merged arc valid: a time with evidence biculture is a problem of the document
     assert validate_document(records_to_network([mixed]).to_dict()) == []
 
@@ -142,7 +144,7 @@ def test_the_publish_writes_every_format_and_the_live_check_accounts_for_the_arc
         net = result["network"]
         first = net.edges[0]
         net.edges.append(Edge(source=first.target, target=first.source, effect="facilitation",
-                              strength=1.0, evidence="spent_medium", collection_time="unrecorded",
+                              strength=1.0, evidence=("spent_medium",), collection_time="unrecorded",
                               study_ids=first.study_ids, condition="B_in_A_lactose", status="present",
                               metric="auc", outcome="quantified", technique="culture-level od",
                               # the numbers any arc of the comparison carries, so what the live check has
@@ -156,12 +158,19 @@ def test_the_publish_writes_every_format_and_the_live_check_accounts_for_the_arc
     out = tmp_path / "out"
     assert publish_all.main(str(out), None, previous=lambda: None) == 0
     current = json.loads((out / publish_all.FILE).read_text(encoding="utf-8"))
-    spent = [e for e in current["network"]["edges"] if e["evidence"] == "spent_medium"]
+    spent = [e for e in current["network"]["edges"] if e["evidence"] == ["spent_medium"]]
     assert len(spent) == 1 and spent[0]["collection_time"] == "unrecorded"
     for schema in publish_all.older_formats():
         older = json.loads((out / publish_all.file_for(schema)).read_text(encoding="utf-8"))
-        assert not [e for e in older["network"]["edges"] if e.get("evidence") == "spent_medium"]
-        assert len(older["network"]["edges"]) == len(current["network"]["edges"]) - 1
+        held = [e for e in older["network"]["edges"] if e.get("evidence") == "spent_medium"]
+        # /v6 readers know the value, so their file keeps the arc, with the one value their `evidence`
+        # holds; the formats before it refuse the value, so theirs is short by exactly that arc
+        if "spent_medium" in publish_all.LEGACY_EVIDENCE[schema]:
+            assert len(held) == 1
+            assert len(older["network"]["edges"]) == len(current["network"]["edges"])
+        else:
+            assert not held
+            assert len(older["network"]["edges"]) == len(current["network"]["edges"]) - 1
     problems = live_check.check_published(str(out))[0]
     # the arc has no partner abundance, which the live check reads as a violation until the rule learns
     # about this design (its own task); nothing else is reported, and in particular no older file is
