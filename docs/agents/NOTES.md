@@ -29,6 +29,9 @@ Rules for this file:
   The viewer reads a list or an older file's bare string (`evidenceOf`), and `test_legend`'s parity test
   now extracts those helpers and carries a TWO-kind arc: with one kind the two writers' joins ("; "
   against " ") are the same string and the test could not see them disagree.
+  **Merging across evidence stays** (her word the same day, asked whether such pairs should merge at all:
+  "Keep merging"), so #367 is settled in both halves and closed. A pair measured both ways is one arc
+  whose strength is the median over measurements with different controls, and its list says so.
   **Live, 2026-12-21, the whole of mGrowthDB merged**: 323 arcs, 2 of them `["biculture", "dropout"]`,
   which before this said `dropout` alone. The `/v3`, `/v4` and `/v5` files hold 233 arcs each (90
   spent-medium arcs left out) with those 2 written as `dropout`; `/v6` holds all 323. Every older file

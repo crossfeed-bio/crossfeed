@@ -481,8 +481,10 @@ arc's, so an arc half built from a supernatant could read as a co-culture arc. I
 kind now, in `EVIDENCE` order, on every arc and not only on a merged one: a field whose type depends on the
 arc makes every reader branch, and nothing else in the format says which arcs were merged before a reader
 reads it. The list does not stop the merge, so a pair measured both ways is still one arc whose strength
-averages two measurements with different controls; it says so rather than hiding half of it. Keeping such
-pairs apart is the other half of the question and is not done (option 2 of #367).
+averages two measurements with different controls; it says so rather than hiding half of it. **Karoline
+settled that half the same day too**, asked whether such a pair should still merge into one arc: "Keep
+merging". So the merge is unchanged, across conditions, studies and evidence, as she settled on
+2026-09-27, and what a mixed arc rests on is read from its `evidence` list.
 
 A format before `/v7` is written with the one value it always held, by its own rule, and an arc resting on
 a kind those readers do not know is left out whole rather than collapsed into one they do: collapsing it
@@ -874,11 +876,11 @@ pooled into one equation (`subcommunity.pool`), numpy 2.2.6 and scipy 1.13.0:
 
 ## Open decisions
 
-- **Settled 2026-12-21 (#367): a merged arc keeps every kind of evidence it rests on.** Karoline: "when a
-  merged arc is derived from several evidences, then they should all be kept, so evidence becomes an
-  array." The field is a list on every arc and the id moved to `/v7`; see the format section above. What is
-  NOT settled is whether such pairs should merge at all, which was option 2 of that issue: the list says
-  what a merged arc rests on, and a pair measured both in co-culture and in a supernatant is still one arc.
+- **Settled 2026-12-21 (#367): a merged arc keeps every kind of evidence it rests on, and such pairs go on
+  merging.** Karoline: "when a merged arc is derived from several evidences, then they should all be kept,
+  so evidence becomes an array", and, asked whether a pair measured both in co-culture and in a supernatant
+  should still merge into one arc, "Keep merging". The field is a list on every arc and the id moved to
+  `/v7`; see the format section above. Option 2 of that issue, keeping such pairs apart, is declined.
 - **Settled 2026-10-12 (#266): one format bump to `/v4`.** Karoline: "for 1-6, go with your
   recommendations", which for this item was one bump to `grownet.interaction_network/v4` with
   `metric_unit`, `window` and `window_unit` on the edge, and a node field `taxon_id_refused` beside
