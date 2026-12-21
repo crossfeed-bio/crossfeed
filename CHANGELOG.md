@@ -20,6 +20,14 @@ content.
 
 ### Added
 
+- **The help, the page and the command line catch up with gLV mode and the format** (#375). gLV mode
+  leaves out the spent-media experiments as well as the drop-out communities, which five surfaces still
+  described as four settings: the `--glv-mode` help, the line under the button, the help page's list, and
+  two sentences of the README. The help page's attributes section named `/v5` as the format the tool
+  writes, two moves behind, and the viewer's example network named `/v6`; both now read the id from the
+  model, and a test fails if either falls behind again. The Derivation setting names the spent-media arcs
+  among what only the replicate form gives.
+
 - **`evidence` is a list, and the format id moves to `grownet.interaction_network/v7`** (#367). A merged
   arc keeps every kind of comparison it rests on, which is Karoline's decision of 2026-12-21: "when a
   merged arc is derived from several evidences, then they should all be kept, so evidence becomes an

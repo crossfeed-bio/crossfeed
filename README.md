@@ -239,7 +239,8 @@ gLV example, which fills both boxes and the settings for a
 package that simulates, ready for Find interactions (the help walks that package through miaSim step by
 step); and the gLV
 mode switch, which sets what a simulation needs
-(growth rates on, drop-out communities off, the comparison on the growth rate, the integrated form) and
+(growth rates on, drop-out communities off, spent-media experiments off, the comparison on
+the growth rate, the integrated form) and
 switches back when pressed again. Every setting sits
 behind "Advanced settings", with the same defaults the command line uses.
 
@@ -256,10 +257,12 @@ stay there.
 
 ## Simulate it in R
 
-Press the **gLV mode** switch beside gLV example and the four settings a simulation needs are set in
+Press the **gLV mode** switch beside gLV example and the five settings a simulation needs are set in
 Advanced settings: **Report growth rates** on, **Include drop-out communities** off (a drop-out arc may act
-through a third species), the growth property on the growth rate, and the integrated derivation
-(`--glv-mode` on the command line sets the same four; `--report-rates --no-dropout` sets two of them and
+through a third species), **Include spent-media experiments** off (the organism whose supernatant it is was
+never in the vessel, so there is no abundance of it for a coefficient to multiply), the growth property on
+the growth rate, and the integrated derivation
+(`--glv-mode` on the command line sets the same five; `--report-rates --no-dropout` sets two of them and
 gives a different network). The result section's **gLV parameters** control then
 either downloads the zip or sends the parameters straight into a running R session. The companion package is in [`r/`](https://github.com/crossfeed-bio/crossfeed/tree/main/r), and it
 assumes no simulator: it hands over a plain matrix and a plain vector, with a helper that shapes them for

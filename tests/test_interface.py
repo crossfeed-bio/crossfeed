@@ -1424,15 +1424,19 @@ def test_derive_with_nothing_to_search_names_every_route(capsys):
 
 def test_the_glv_mode_option_lists_every_setting_it_changes():
     """`--glv-mode`'s help named three of the four settings the mode sets: the derivation was missing, the
-    error the help page had and lost (found in review). The same four are what the page's message names."""
+    error the help page had and lost (found in review). The same settings are what the page's message
+    names. The spent-media setting joined them when the mode learned to untick it, and every one of these
+    surfaces still said four: Karoline asked on 2026-12-21 whether the help and the command line were up
+    to date, and this is what they were missing."""
     from pathlib import Path
 
     from grownet.__main__ import build_parser
     parser = build_parser()
     derive = next(a for a in parser._subparsers._actions if a.choices).choices["derive"]
     text = " ".join(next(a for a in derive._actions if "--glv-mode" in a.option_strings).help.split())
-    for setting in ("growth rates", "drop-out communities", "compare the growth rate", "integrated form"):
+    for setting in ("growth rates", "drop-out communities", "spent-media experiments",
+                    "compare the growth rate", "integrated form"):
         assert setting in text, setting
     readme = " ".join((Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8").split())
-    assert ("(growth rates on, drop-out communities off, the comparison on the growth rate, the integrated "
-            "form)") in readme
+    assert ("(growth rates on, drop-out communities off, spent-media experiments off, the comparison on "
+            "the growth rate, the integrated form)") in readme

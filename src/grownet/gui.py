@@ -405,7 +405,7 @@ every medium.</p>
 ><span class="track"><span class="knob"></span></span>gLV mode</button>
 <span class="muted">For the All network, every study in mGrowthDB, press Find interactions with both
 boxes empty. gLV example fills
-the boxes and settings for a package that simulates. gLV mode sets the four settings a
+the boxes and settings for a package that simulates. gLV mode sets the five settings a
 package needs, the derivation among them; press it again to switch back.</span></div>
 {_settings_block(settings or {}, token, job)}
 </form>{below}""", token, refresh, job)
