@@ -39,6 +39,7 @@ from .derive import (
     derive_interactions,
     genus_species,
     growth_rates,
+    merge_genus,
     output_meta,
 )
 from .export import to_graphml
@@ -46,7 +47,7 @@ from .growth import SPIKE_FACTOR
 from .legend import legend_svg
 from .mgrowthdb import MGrowthDBError, data_versions, records_to_network
 from .report import report_text
-from .taxonomy import TAXON_ID, resolve_species, species_index, split_entries
+from .taxonomy import TAXON_ID, resolve_species, species_index, split_entries, studies_holding
 
 TITLE = brand.NAME
 # species that derive a non-empty network, for the Example button (Karoline's proposal, #73). The first is
@@ -146,9 +147,14 @@ ADJUSTED_P_DEFAULT = 0.05
 MISMATCH = ("Monoculture and co-culture growth were measured by different techniques in some of these "
             "studies, so neither the magnitude nor, near zero, the direction of those interactions is fully "
             "dependable.")
-EMPTY_HELP = ("grownet derives interactions from pairwise (two-member) co-cultures and from drop-out "
-              "designs (a community plus the same community without one member). Other larger communities "
-              "yield nothing until a method suited to their design is chosen.")
+# Every design it reads, not two of the three: a study of 83 spent-medium runs and nothing else was told
+# that grownet reads co-cultures and drop-out communities, right after the release that taught it to read
+# that study (found in review, 2026-12-21)
+EMPTY_HELP = ("grownet derives interactions from pairwise (two-member) co-cultures, from drop-out designs "
+              "(a community plus the same community without one member) and from spent-medium runs (one "
+              "organism grown in another's cell-free supernatant, against the same organism in the plain "
+              "medium on that carbon source). Other larger communities yield nothing until a method suited "
+              "to their design is chosen.")
 
 
 
@@ -244,8 +250,9 @@ def _settings_block(settings: dict, token: str = "", job: str = "") -> str:
 <div class="row"><label>Derivation
   <select name="derivation">{derivations}</select></label>
   <span class="muted">replicate (the default), the specified comparison: a growth property of the
-  replicates with the partner against those without it, and the only one that gives a drop-out arc or a
-  censored one. Or integrated, which gLV mode selects and which fits each organism's row from the whole time
+  replicates in the set that holds the partner, or what it left behind, against those without it, and the
+  only one that gives a drop-out arc, a spent-medium arc or a censored one. Or integrated, which gLV mode
+  selects and which fits each organism's row from the whole time
   course, ln(x_i(T) / x_i(0)) = r_i T + sum_j A_ij integral(x_j dt), over its growth phase; it needs no
   growth property and gives the gLV coefficients directly, and it reports every row its design cannot
   identify. Or steady, off by default and meant for gLV mode, which fits the rows from the chemostat steady
@@ -279,10 +286,12 @@ def _settings_block(settings: dict, token: str = "", job: str = "") -> str:
   behind, compared with the same organism grown in the plain medium on the same carbon source, labeled
   evidence spent_medium; on by default. The arc is the effect of what the other organism left, since it
   is not in the vessel: there is no partner abundance, and the adjacency matrix holds no such arc, because
-  a cell of it multiplies the actor's abundance. One arc per carbon source. The arc says when the
-  supernatant was collected, or that the study records no collection time, which changes what the
+  a cell of it multiplies the actor's abundance. One arc per carbon source and per recipient strain
+  record, since the control is that strain's own monoculture. The arc says when the
+  supernatant was collected, or that no collection time could be read from the study, which changes what the
   experiment measures. Where a study measures these runs by the optical density of the whole culture, as
-  the one such study does, the ratio rests on that and the arc is flagged. gLV mode unticks it</span></div>
+  such a study does, the ratio rests on that, and the arc's technique says which curves it rests on.
+  gLV mode unticks it</span></div>
 <div class="row"><label><input type="checkbox" name="include_low_quality" value="1"{low}>
   Show low-quality edges</label>
   <span class="muted">pooled strains, a chemostat curve, or a drop-out whose removed member was still detected;
@@ -393,7 +402,7 @@ derived from mGrowthDB growth data on this machine; nothing is uploaded.</p>
 example button fills it and leaves it filled, so clear it to derive the whole of mGrowthDB.
 One per line. A medium is matched as text, so "wilkins" finds every spelling of
 Wilkins-Chalgren <em>and</em> every variant of it: a medium with a sugar added or a carbon source left out
-is another environment, so those stay apart and the report names every medium the search read. An id
+is another environment, so those stay apart and the report names every medium your entry matched. An id
 (SMGDB..., EMGDB...) picks that study or experiment, which is how to read one medium alone. Empty means
 every medium.</p>
 </div>
@@ -458,9 +467,30 @@ def render_about(token: str, job: str = "") -> str:
 
 # "sign" rather than "direction": the arc already has a direction, from the source to the species it
 # affects, so the word was taken (Karoline, 2026-10-03)
+# "with / without" is the partner present or absent, which is the design of a biculture and a drop-out
+# arc. On a spent-medium arc both sides hold the same one organism and what differs is the medium, so the
+# two counts are headed by the pair of sets instead and each row says which design it is (the report was
+# fixed for exactly this and the page's table was not; found in review, 2026-12-21).
+# Named per row, as the report names them: a header saying only "the two sets" left the page with an
+# ordered pair and nothing anywhere saying which number is which (found in review, 2026-12-22). And the
+# header that replaced it, "with the source / without", was false of all 120 spent-medium rows under it,
+# each reading "1 in the spent medium / 3 in the plain medium" (found in review the same day): it says
+# that the row names them instead of asserting what they are.
 HEADER = ("<tr><th>source</th><th>affects</th><th>sign</th><th>log2 mean &plusmn; sd</th>"
-          "<th>|mean| / sd</th><th>replicates with / without</th><th>q</th><th>condition</th>"
-          "<th>remarks</th><th>study</th></tr>")
+          "<th>|mean| / sd</th><th>replicates, the two sets (each row names them)</th><th>q</th>"
+          "<th>condition</th><th>remarks</th><th>study</th></tr>")
+
+
+def _replicates(e) -> str:
+    """The two counts, each saying which set it is, as the report's line does."""
+    sides = ("in the spent medium", "in the plain medium") if tuple(e.evidence) == ("spent_medium",) \
+        else ("with or in the spent medium", "without or in the plain medium") \
+        if "spent_medium" in e.evidence else ("with the source", "without it")
+    # MISSING, not blank, as every other column of the row does it: a merged arc carries no replicate
+    # count, and 10 of SMGDB00000024's 89 merged rows read " in the spent medium /  in the plain medium"
+    # while the report printed "?" for the same arcs (found in review, 2026-12-22)
+    return (f"{_number(e.n_with, 'd', missing=MISSING)} {sides[0]} / "
+            f"{_number(e.n_without, 'd', missing=MISSING)} {sides[1]}")
 
 
 def _direction(e) -> str:
@@ -486,6 +516,8 @@ def _arc_rows(net, edges) -> str:
     for e in edges:
         # flags and cautions as quiet pills; free-text notes as plain text after them
         pills = [*(["drop-out community, possibly indirect"] if "dropout" in e.evidence else []),
+                 *(["spent medium: the source was not in the vessel"]
+                   if "spent_medium" in e.evidence else []),
                  *(f"low quality: {q.replace('_', ' ')}" for q in e.quality),
                  *(f"caution: {c.replace('_', ' ')}" for c in e.cautions)]
         remarks = "".join(f"<span class=\"pill\">{_esc(p)}</span>" for p in pills) + _esc("; ".join(e.notes))
@@ -495,7 +527,7 @@ def _arc_rows(net, edges) -> str:
                     f"<td class=\"{sign}\">{_esc(_direction(e))}</td>"
                     f"<td class=\"nowrap\">{_mean_sd(e.strength, e.sd)}{_merged_note(e)}</td>"
                     f"<td>{_number(e.effect_over_sd, '.2f', MISSING)}</td>"
-                    f"<td>{_esc(_number(e.n_with, 'd'))} / {_esc(_number(e.n_without, 'd'))}</td>"
+                    f"<td>{_replicates(e)}</td>"
                     f"<td>{_number(e.q_value, '.3g', MISSING)}</td><td>{_esc(e.condition)}</td>"
                     f"<td>{remarks}</td><td>{_esc(' '.join(e.study_ids))}</td></tr>")
     return "".join(rows)
@@ -539,9 +571,17 @@ def _absent_section(result: dict, absence: dict) -> str:
     if not absent:
         return ""
     k = absence.get("k", ABSENCE_THRESHOLD)
-    where = ("Kept in the downloads with status absent; the Cytoscape style hides them by default."
+    # ... and the adjacency matrix keeps none of them, in either arm: an absent cell is 0 in that format,
+    # which is why `_emit` refuses to suggest the flag on --format matrix ("suggesting the flag there sent
+    # a reader to one that does nothing"), and the same download menu offers that matrix and its picture
+    # (found in review, 2026-12-22)
+    where = ("Kept in the JSON and GraphML downloads with status absent; the Cytoscape style hides them by "
+             "default. The adjacency matrix and its picture cannot carry them: in that format an absent "
+             "cell is 0, so an arc below the threshold has no cell of its own to be kept in."
              if in_file else "Left out of the downloads and of Cytoscape, so every count agrees with this "
-             "page; tick Include arcs below the absence threshold to keep them.")
+             "page; tick Include arcs below the absence threshold to keep them in the JSON and GraphML. "
+             "The adjacency matrix cannot carry them whether it is ticked or not: in that format an "
+             "absent cell is 0.")
     return (f"<details><summary>{len(absent)} edge(s) below the absence threshold (k = {k:g})</summary>"
             f"<p class=\"muted\">|log2 mean| &lt; {k:g} &times; sd: no interaction at this threshold. {where}</p>"
             f"<div class=\"scroll\"><table>{HEADER}{_arc_rows(net, absent)}</table></div></details>")
@@ -616,6 +656,19 @@ def _outputs(token: str, result: dict, has_edges: bool) -> str:
             f"from different conditions or studies merge by their median."
             # a within-genus arc has no cell of its own, because the diagonal is written there; saying so
             # is what stops the two counts disagreeing silently (#248)
+            # and the picture MARKS those pairs, which this sentence did not say: a reader was told the
+            # search makes 0 cells over a grid showing 26 marked squares (found in review, 2026-12-22)
+            + (f" {count['spent_medium']} arc(s) rest on a spent medium, where the source is absent "
+               "from the vessel, so they have no cell in this matrix: the picture marks their pairs as "
+               "having none, and the file beside the grid lists them."
+               if count.get("spent_medium") else "")
+            # and the arcs the grid REFUSED to merge, which this sentence was explaining as merging:
+            # 14 of the live 17-arc gap are in sign-conflict pairs, where 3 merged (found in review,
+            # 2026-12-22)
+            + (f" {count['in_conflict']} arc(s) are in {count['conflict_pairs']} pair(s) whose arcs "
+               "disagree in sign, so they were not merged and the cell holds 0: the file beside the grid "
+               "lists those pairs."
+               if count.get("in_conflict") else "")
             + (f" {count['within_one_organism']} arc(s) are from one organism to itself, which "
                "--merge-genera produces, and have no cell in this matrix: the diagonal is written there."
                if count.get("within_one_organism") else "")
@@ -737,6 +790,13 @@ def _unresolved_list(result: dict) -> str:
     return f"<p class=\"note\">Not used:</p><ul class=\"unresolved\">{''.join(items)}</ul>"
 
 
+# asked for, rates on, and no rate could be computed: both paths say so rather than leaving the report's
+# "on" as the only trace. The single-study path's chain had no arm for it and printed nothing at all
+# (found in review, 2026-12-22), so the sentence is one constant both of them use.
+STEADY_NO_RATES_TO_CHECK = ("no steady-state check: no growth rate could be computed for this network, "
+                            "and the check scores the rates and the coefficients the run produced.")
+
+
 def _empty_reason(result: dict, command_line: bool = False) -> str:
     """Why a search came back empty, with what the second box left out said first (#113). `command_line`
     names the command line's control where a sentence names one (the steady-state derivation's lead)."""
@@ -771,9 +831,28 @@ def _empty_reason(result: dict, command_line: bool = False) -> str:
         for page, option in (("Add the partners, or untick Only interactions between the species entered.",
                               "Add the partners, or add --all-partners."),
                              ("Untick it in Advanced settings to see them.",
-                              "Leave out --max-adjusted-p to see them.")):
+                              "Leave out --max-adjusted-p to see them."),
+                             ("Set Arcs from at least N studies to 1 to see them.",
+                              "Use --min-studies 1 to see them."),
+                             ("tick Show low-quality edges to see them.",
+                              "add --include-low-quality to see them."),
+                             ("Include arcs below the absence threshold keeps them in the file.",
+                              "--include-absent keeps them in the file."),
+                             # five more sentences, each an instruction this reader cannot follow: no
+                             # box exists to tick and no Advanced settings panel to open (found in
+                             # review, 2026-12-22, after the first five were rewritten)
+                             ("set the growth measure to max, which that mode suits, or tick Include "
+                              "chemostat and serial dilution experiments.",
+                              "add --metric max, which that mode suits, or --include-non-batch."),
+                             ("press gLV mode again, or set Derivation to replicate in Advanced "
+                              "settings.", "drop --glv-mode, or add --derivation replicate."),
+                             ("Exclude these studies, or mGrowthDB returned no study; empty that "
+                              "setting.", "--exclude-studies, or mGrowthDB returned no study; drop it."),
+                             ("remove them from that setting", "drop them from --exclude-studies"),
+                             ("empty that box or name another study",
+                              "drop --conditions or name another study")):
             reason = reason.replace(page, option)
-    return reason + _settings_to_try(s)
+    return reason + _settings_to_try(s, command_line=command_line)
 
 
 # the controls that can take a network to zero on their own, in the order worth checking, with what to
@@ -782,8 +861,16 @@ def _empty_reason(result: dict, command_line: bool = False) -> str:
 # the network although the help warns only about 0, and `rate_window 1` empties it with a perfectly
 # worded reason that reached the per-pair skip list and was then hidden (#220).
 _EMPTYING = (
-    ("min_studies", "Arcs from at least N studies", "it counts the studies behind a MERGED arc, so with "
-     "nothing merged every arc counts as 1 and all of them are removed: tick Merge arcs, or set it to 1"),
+    # ... and the hint for it is the one that depends on ANOTHER setting, so it is a callable: with
+    # merging already on, "with nothing merged every arc counts as 1" is false and "tick Merge arcs" is a
+    # remedy the reader has already applied, printed two clauses after the correct lead sentence (found in
+    # review, 2026-12-22)
+    ("min_studies", "Arcs from at least N studies",
+     lambda s: ("no merged arc rests on that many studies: the corpus holds 32 studies and a merged arc "
+                "rests on the studies that measured one pair, so lower it, or set it to 1"
+                if s.get("merge_arcs") else
+                "it counts the studies behind a MERGED arc, so with nothing merged every arc counts as 1 "
+                "and all of them are removed: tick Merge arcs, or set it to 1")),
     ("spike_factor", "Spike limit", "a low limit drops replicates as spiked, and 1 drops almost all of "
      "them: raise it, or set it to 0 to switch the check off"),
     ("rate_window", "Growth rate window", "the rate is a line fitted over this many points, so a small "
@@ -796,7 +883,7 @@ _EMPTYING = (
 )
 
 
-def _settings_to_try(s: dict) -> str:
+def _settings_to_try(s: dict, command_line: bool = False) -> str:
     """The settings that are not at their defaults, named, when a search came back empty.
 
     The page's own notes blamed the species filter, then said "the species do not affect each other by
@@ -809,9 +896,19 @@ def _settings_to_try(s: dict) -> str:
         if key not in s or key not in DEFAULTS:
             continue
         if s[key] != DEFAULTS[key]:
-            changed.append(f"{label} is {s[key]}, not {DEFAULTS[key]}: {hint}")
+            changed.append(f"{label} is {s[key]}, not {DEFAULTS[key]}: "
+                           + (hint(s) if callable(hint) else hint))
     if not changed:
         return ""
+    # On the command line, plain text and the command line's own control: `_derive_species` unescaped the
+    # entities and left the tags, so a run printed "<strong>Settings you changed ...</strong>" and then
+    # told a reader with no checkbox to "tick Merge arcs" (found in review, 2026-12-22). `_emit` stripped
+    # the tags for the same string, which is the same fix made in one place for one caller.
+    if command_line:
+        said = "; ".join(c.replace("tick Merge arcs", "add --merge-arcs")
+                         .replace("tick Include arcs below the absence threshold",
+                                  "add --include-absent") for c in changed)
+        return " Settings you changed that can empty a network on their own: " + said + "."
     return (" <strong>Settings you changed that can empty a network on their own:</strong> "
             + "; ".join(changed) + ".")
 
@@ -837,14 +934,33 @@ def _empty_reason_core(result: dict) -> str:
         if s.get("conditions"):
             return ("None of the studies in the second box (media, experiments or studies) holds these "
                     "species; empty that box or name another study.")
-        return "mGrowthDB holds these strains, but no study grows them, so there is nothing to compare."
+        # "no study grows them" was a negative the same tool's own All run disproved: the strain search
+        # names SMGDB00000024 for not one of its taxa, so this was printed of a species with 120 arcs in
+        # All. Both halves were fixed -- the studies are read from the crawl as well now -- and the
+        # sentence still says what it saw rather than what is (found in review, 2026-12-22).
+        return ("mGrowthDB holds these strains, but no study it lists for them grows them, so there is "
+                "nothing to compare. All, over every study, may still hold arcs for them.")
     if result.get("partners_only"):
         return (f"Everything these studies hold for your species involves a species you did not enter "
                 f"({result['partners_only']} co-culture(s) or interaction(s)). Add the partners, or untick Only "
                 "interactions between the species entered.")
+    # The minimum-studies filter removes arcs that were found and are above the threshold, and this
+    # chain never read it, so a run it emptied was told "All 104 comparison(s) came out below the absence
+    # threshold" while 356 arcs were above it and the merge block recorded all 356 as below the minimum
+    # (found in review, 2026-12-22). It is asked first, because it is the last filter to run.
+    network = result.get("network")
+    merge = (getattr(network, "meta", None) or result.get("meta") or {}).get("merge") or {}
+    if merge.get("below_min_studies"):
+        # "the N that reached it", not "all N found": each filter counts only what IT removed, and they
+        # compose (significance, then absence and quality, then the minimum-studies merge), so "all 5
+        # found" stood where 95 comparisons were found and 90 fell below the absence threshold first
+        # (found in review, 2026-12-22)
+        return (f"The minimum-studies filter left out the {merge['below_min_studies']} interaction(s) "
+                f"that reached it: none rests on {merge.get('min_studies', 1)} or more studies. Set Arcs "
+                "from at least N studies to 1 to see them.")
     if result.get("hidden", {}).get("not_significant"):
-        return (f"The q-value filter left out all {result['hidden']['not_significant']} interaction(s) "
-                "found: none has a q-value at or below its threshold. Untick it in Advanced settings "
+        return (f"The q-value filter left out the {result['hidden']['not_significant']} interaction(s) "
+                "it tested: none has a q-value at or below its threshold. Untick it in Advanced settings "
                 "to see them.")
     if result.get("hidden", {}).get("low_quality"):
         return (f"{result['hidden']['low_quality']} low-quality interaction(s) were found and are hidden; tick "
@@ -908,12 +1024,21 @@ def _result_section(token: str, result: dict, message: str = "") -> str:
         narrowed = [line for line in (settings_here.get("conditions") or "").splitlines() if line.strip()]
         excluded_ids = [x.strip() for x in (settings_here.get("exclude_studies") or "").split(",")
                         if x.strip()]
-        if narrowed or excluded_ids:
-            which = ("the second box" if narrowed and not excluded_ids
-                     else "Exclude these studies" if excluded_ids and not narrowed
-                     else "the second box and Exclude these studies")
+        # and the Technique setting, which narrows a run as surely as either of them: it keeps curves
+        # measured by one technique and drops every replicate with none, taking the live All network
+        # from 42 organisms and 356 arcs to 4 and 15 under plates, and the heading read "All of
+        # mGrowthDB" over all of it (found in review, 2026-12-22)
+        technique_here = (settings_here.get("technique") or "").strip()
+        if narrowed or excluded_ids or technique_here:
+            names = ([] + (["the second box"] if narrowed else [])
+                     + (["Exclude these studies"] if excluded_ids else [])
+                     + (["Technique"] if technique_here else []))
+            which = (names[0] if len(names) == 1
+                     else " and ".join([", ".join(names[:-1]), names[-1]]))
             species_heading = f"<h2>All, narrowed by {which}</h2>"
             parts = []
+            if technique_here:
+                parts.append(f"measured by {_esc(technique_here)}")
             if narrowed:
                 # "; " as the report joins them: a medium's name can hold a comma (found in review)
                 shown_filter = "; ".join(_esc(x.strip()) for x in narrowed[:3])
@@ -1175,6 +1300,13 @@ def parse_settings(form: dict) -> dict:
         settings["absence_threshold"] = absent
     for key in ("no_growth_alpha", "no_growth_factor"):
         value = _finite(form, key)
+        # an alpha is a significance level, so at most 1, which the command line refuses by name and this
+        # took: the page ran the t-test at alpha 5, changed the network (354 arcs against 356, 67 censored
+        # against 76) and recorded 5.0 as the level it ran at. `max_adjusted_p` below is bounded in
+        # exactly the way this was not (found in review, 2026-12-22; the defect of #250, fixed on one
+        # route and live on the other). 0 switches the rule off, which is the documented way.
+        if key == "no_growth_alpha" and value is not None and value > 1:
+            value = getattr(interaction, key.upper())
         # the form shows the rule's default, so an untouched form sends it back: that is the default, not
         # a change from it (found in review: every search said these were not at their default)
         if value is not None and value != getattr(interaction, key.upper()):
@@ -1293,11 +1425,16 @@ def _run_query(client, entries, settings: dict | None = None, index: dict | None
     if resolved["taxon_ids"] and not studies:
         # with media or experiment ids and no study id, every study holding the species is read and the
         # selection is applied to their experiments
+        found = {}
         try:
             found = client.search(strain_ncbi_ids=",".join(str(t) for t in resolved["taxon_ids"]))
-            studies = list(found.get("studies", []))
         except MGrowthDBError as e:
             errors.append(f"search failed: {e}")
+        # ... and the studies the species-list crawl saw holding them, which that search does not always
+        # return: for 13 of the 28 studies that tag strains with NCBI ids it names not one of their taxa,
+        # so no species query could reach the spent-media study while All derives 120 arcs from it
+        # (measured live, 2026-12-22; `taxonomy.studies_holding` has the whole count)
+        studies = studies_holding(index, resolved["taxon_ids"], found.get("studies", []) or [])
 
     # studies the user excluded are never searched, whether found or named (Karoline, 2026-09-27)
     excluded = {sid.strip().upper() for sid in s["exclude_studies"].split(",") if sid.strip()}
@@ -1406,6 +1543,11 @@ def _run_query(client, entries, settings: dict | None = None, index: dict | None
     # output_meta sets each record's status in place, so the arcs it left out below the threshold are still
     # here to show in their own section: the page reports them, the file holds what the page counts
     absent_records = [] if s["include_absent"] else [r for r in records if r.get("status") == ABSENT]
+    # ... keyed as the network is keyed: these are read before the merge, so with Merge to genus on they
+    # were strain ids where the network holds genus names, no pair of theirs matched, and the
+    # judged-absent note the picture and the file print was absent from every genus run (found in review,
+    # 2026-12-22)
+    absent_records, _ = merge_genus(absent_records, s["merge_genera"], support_level(names), current)
     # the organisms of the derived arcs, before any merge to the genus: a rate belongs to a strain, and the
     # monocultures of these organisms are the ones the search already read, so no rate costs a new request
     rate_nodes = {r[side] for r in records for side in ("source", "target")}
@@ -1498,8 +1640,7 @@ def _run_query(client, entries, settings: dict | None = None, index: dict | None
     elif s.get("steady_check"):
         # asked for, rates on, and no rate could be computed: say so rather than leaving the report's
         # "on" as the only trace
-        notes.append("no steady-state check: no growth rate could be computed for this network, and the "
-                      "check scores the rates and the coefficients the run produced.")
+        notes.append(STEADY_NO_RATES_TO_CHECK)
     say(len(studies), len(studies), "Preparing the result")
     # the arcs below the threshold, named as the network names them: the network's nodes are renamed to
     # their current names and these were not, so one organism appeared under two names in one report (#24)
@@ -1674,7 +1815,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                        f"{TITLE}_matrix.csv")
         elif fmt == "matrix_about":
             # what the grid is, which the CSV cannot carry without breaking a plain read.csv (#212)
-            self._send(matrix.matrix_about(result["network"], f"{TITLE}_matrix.csv"),
+            self._send(matrix.matrix_about(result["network"], f"{TITLE}_matrix.csv",
+                                           absent_net=result.get("absent")),
                        "text/plain; charset=utf-8", matrix.about_name(f"{TITLE}_matrix.csv"))
         else:
             self._send(result["network"].to_json(), "application/json", f"{TITLE}_network.json")

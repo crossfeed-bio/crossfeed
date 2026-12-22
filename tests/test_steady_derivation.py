@@ -684,8 +684,16 @@ def test_a_row_without_a_scale_at_the_package_rate_keeps_its_own_reason():
 
 def test_report_notes_are_only_the_steady_derivation_s():
     from grownet import __main__ as cli
+    from grownet.gui import STEADY_CHECK_CIRCULAR, STEADY_NO_RATE, STEADY_NO_RATES_TO_CHECK
     plain = cli.build_parser().parse_args(["derive", "S1", "--live", "--report-rates", "--steady-check"])
-    assert cli._report_notes(plain, {}) == []
+    # the two notes this test is for are the steady derivation's and belong to no other run
+    assert STEADY_NO_RATE not in cli._report_notes(plain, {})
+    assert STEADY_CHECK_CIRCULAR not in cli._report_notes(plain, {})
+    # what a replicate run with no rate DOES carry is why the check it asked for did not run: the single
+    # study path had no arm for that case and said nothing at all, while the search path said it (found
+    # in review, 2026-12-22)
+    assert cli._report_notes(plain, {}) == [STEADY_NO_RATES_TO_CHECK]
+    assert cli._report_notes(plain, {"a": {"rate": 1.0}}) == []
     bare = cli.build_parser().parse_args(["derive", "S1", "--live", "--derivation", "steady"])
     assert cli._report_notes(bare, {}) == []
 
@@ -873,13 +881,20 @@ def test_the_page_hands_every_study_of_a_search_to_the_steady_derivation_at_once
             calls.append([study["id"] for study, _ in studies])
             return [], []
     class TwoStudies(FakeClient):
-        """The fake study served under two ids, so a search finds two studies."""
+        """The fake study served under two ids, so a search finds two studies.
+
+        Under TWO ids and no more: answering every id with the same payload had the species-list crawl
+        see all 500 of them holding the strains, where this fake's own `search` names two, so a query
+        that reads the studies the crawl saw read 500 (found in review, 2026-12-22).
+        """
         ids = ("SMGDB00000001", "SMGDB00000002")
 
         def study_experiments(self, study_id):
-            return super().study_experiments(self.study_id)
+            return super().study_experiments(self.study_id) if study_id in self.ids else []
 
         def get_study(self, study_id):
+            if study_id not in self.ids:
+                return {"id": study_id, "experiments": []}
             return {**super().get_study(self.study_id), "id": study_id}
 
         def search(self, strain_ncbi_ids=None, metabolite_chebi_ids=None):
@@ -1156,3 +1171,24 @@ def test_a_chemostat_that_records_no_dilution_rate_is_named_not_a_crash():
     assert records                                            # the pair and monocultures still fit
     named = [(what, why) for what, why in skipped if "D not recorded" in what]
     assert named and all("no dilution rate is recorded" in why or "perturb" in why for _, why in named), named
+
+
+def test_the_settings_the_steady_derivation_ignores_are_the_ones_it_cannot_read():
+    """`--correction` chooses the multiple-testing correction, and this derivation runs no test, so the
+    settings block recorded a value it never read, which is the defect the list exists for (found in
+    review, 2026-12-22).
+
+    Asserted, not measured, and said so because the first version of this docstring claimed a measurement
+    that shows nothing: the steady derivation produces NO arc anywhere in mGrowthDB today (`--all
+    --derivation steady` gives 0 nodes and 0 edges, and so do SMGDB00000005, 00000007 and 00000011 on
+    their own, each saying no chemostat design there determines a row), so two runs differing in the
+    setting are identical because both are empty (found in the next round of the same review).
+    """
+    from grownet.help import SETTINGS
+    from grownet.subcommunity import SteadyStateDeriver
+
+    ignored = set(SteadyStateDeriver.ignores)
+    assert "correction" in ignored, ignored
+    # and not what it does read: the absence threshold judges its own ratios
+    assert "absence_threshold" not in ignored, ignored
+    assert all(k in SETTINGS for k in ignored), "a key nothing renders cannot be marked"

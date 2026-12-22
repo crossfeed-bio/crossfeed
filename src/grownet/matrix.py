@@ -165,8 +165,15 @@ def cells(net: InteractionNetwork) -> tuple:
 
 
 def spent_medium_arcs(net: InteractionNetwork) -> int:
-    """How many arcs of this network come from a spent-medium design, which this matrix leaves out."""
-    return sum(1 for e in net.edges if SPENT_MEDIUM in e.evidence and e.status != "absent")
+    """How many arcs of this network come from a spent-medium design, which this matrix leaves out.
+
+    A SELF arc is not among them, whatever it rests on: it has no cell for the other reason, the diagonal
+    being written there, and `counts` says so under its own name. Counting it here as well had one run
+    print 21 in this file and in the picture's caption against the page's 19, of a matrix that saw 175
+    arcs in all (found in review, 2026-12-22).
+    """
+    return sum(1 for e in net.edges if SPENT_MEDIUM in e.evidence and e.status != "absent"
+               and e.source != e.target)
 
 
 def media(net: InteractionNetwork) -> list:
@@ -206,9 +213,23 @@ def counts(net: InteractionNetwork) -> dict:
     to disagree (the lesson of the hidden arcs, Karoline, 2026-10-03). A censored arc reaches the matrix
     and its cell holds `NA` rather than a number (#129), so it is counted here: a cell a reader sees is a
     cell, whatever it holds."""
-    values, _ = cells(net)
+    values, conflicts = cells(net)
+    # A spent-medium arc is not in the grid at all (see `cells`), so counting it here had the page say
+    # "323 arc(s) that reach it make 219 cell(s)" of a network whose grid held 233 arcs, and explain the
+    # gap as arcs of one pair merging by their median, which is not what happened to those 90 (found in
+    # review, 2026-12-21). They are counted apart, like the within-genus arcs below.
+    # ... and not a SELF arc, which has no cell for the other reason, the diagonal being written there.
+    # The four numbers the page prints as one explanation of one gap are a PARTITION of the arcs that
+    # reach the matrix, and they only close if each arc is counted once: with self arcs in here as well,
+    # the live --merge-genera matrix reported 149 + 19 + 7 against the 175 arcs it saw, and taking them
+    # out of this one alone left the page saying 19 where this file and the picture's caption said 21
+    # (found in review, 2026-12-22, over two rounds). Now `arcs - in_conflict == cells` and
+    # `arcs + spent_medium + within_one_organism == every arc the matrix saw`, both exactly.
+    left_out = sum(1 for e in net.edges if SPENT_MEDIUM in e.evidence and e.source != e.target
+                   and ((e.status != "absent" and e.strength is not None) or _censored(e)))
     in_a_cell = sum(1 for e in net.edges
-                    if (e.status != "absent" and e.strength is not None) or _censored(e))
+                    if SPENT_MEDIUM not in e.evidence and e.source != e.target
+                    and ((e.status != "absent" and e.strength is not None) or _censored(e)))
     # A SELF pair has no cell of its own in the plain adjacency matrix: `rows` writes the diagonal
     # there, 0.0 when no diagonal is supplied. `--merge-genera` produces within-genus arcs by design
     # (Karoline, on `derive.merge_genus`: "interactions within one genus stay, as an arc from the genus
@@ -216,12 +237,105 @@ def counts(net: InteractionNetwork) -> dict:
     # reported printed as 0, which in that file means no interaction (#248). They are counted apart so
     # the two numbers agree and the page can say what has no cell.
     self_pairs = sum(1 for a, b in values if a == b)
+    # the arcs of a pair the grid REFUSED to merge, which is the opposite of merging and was explained by
+    # it: of the live 17-arc gap between the arcs that reach the grid and the cells they make, 3 arcs
+    # merged by their median and 14 are in the three sign-conflict pairs, which `cells` leaves at 0 and
+    # the sidecar lists under CONFLICTS (found in review, 2026-12-22)
+    # ... and not a SELF pair, which the CONFLICTS list below drops for the same reason the diagonal
+    # sentence exists: counting them had the page report 34 arcs in 17 pairs where that list held 15, with
+    # 4 of the 34 also inside the within-one-organism count, so the gap read 41 against a real 35 (found
+    # in review, 2026-12-22). Without them it decomposes exactly: 30 in conflict and 5 from an organism to
+    # itself make the live --merge-genera gap of 35.
+    off = {p for p in conflicts if p[0] != p[1]}
+    in_conflict = sum(1 for e in net.edges if (e.target, e.source) in off
+                      and SPENT_MEDIUM not in e.evidence
+                      and ((e.status != "absent" and e.strength is not None) or _censored(e)))
     # the ARCS from an organism to itself, counted directly: counting self pairs in `values` missed the
     # ones a sign conflict dropped from it, so a sidecar said 1 where the file held 5 (found in review)
+    # ... whatever it rests on, since the diagonal is where all of them would go: leaving the supernatant
+    # arcs out made the page say 5 where the picture's own diagonal hovers named 7, the two live
+    # Bifidobacterium arcs from a genus to itself under --merge-genera falling through every sentence
+    # (found in review, 2026-12-22). This is the one of the three that takes them.
     self_arcs = sum(1 for e in net.edges if e.source == e.target
                     and ((e.status != "absent" and e.strength is not None) or _censored(e)))
     return {"arcs": in_a_cell, "cells": len(values) - self_pairs, "organisms": len(net.nodes),
-            "within_one_organism": self_arcs}
+            "within_one_organism": self_arcs, "spent_medium": left_out,
+            "in_conflict": in_conflict, "conflict_pairs": len(off)}
+
+
+def what_the_grid_holds(c: dict) -> str:
+    """The one sentence both the matrix line and the picture line say about what a grid holds and what it
+    left out, from `counts`.
+
+    One sentence in one place: the picture's line had the supernatant clause and not the self-arc one, so
+    a run whose only left-out arcs were an organism with itself said nothing about them, and both lines
+    said "1 organisms" where the matrix has one (found in review, 2026-12-22).
+    """
+    held = (f"{c['organisms']} organism(s), {c['cells']} cell(s) from {c['arcs']} arc(s)"
+            if c["organisms"] != 1 or c["cells"] != 1 or c["arcs"] != 1 else
+            "1 organism, 1 cell from 1 arc")
+    left_out = ([f"{c['spent_medium']} arc(s) rest on a spent medium and have no cell"]
+                if c["spent_medium"] else []) \
+        + ([f"{c['within_one_organism']} arc(s) are an organism with itself, which the diagonal of a "
+            "plain adjacency matrix does not carry"] if c["within_one_organism"] else [])
+    return held + ("; " + "; ".join(left_out) if left_out else "")
+
+
+def spent_medium_pairs(net: InteractionNetwork, absent_net: InteractionNetwork | None = None) -> list:
+    """The pairs the grid leaves at 0 because every arc of theirs that the grid would take rests on a
+    supernatant, as (affected, actor, note) labels; the note names how many are censored, how many are
+    merged with a comparison in the vessel, and any judged-absent arc the pair also holds.
+
+    The sidecar enumerated four reasons for a 0 cell and none of them was this one, so a reader of the
+    grid was told that 26 pairs of the live All matrix had no arc derived, 10 of whose arcs are obligate
+    or abolished: the recipient did not grow in the supernatant, which is the strongest result this design
+    can give and reads here as the weakest (found in review, 2026-12-22).
+    """
+    pairs: dict = {}
+    absent: dict = {}
+    for e in [*net.edges, *(absent_net.edges if absent_net else ())]:
+        if e.status == "absent":
+            # Counted apart, and BY WHERE IT WAS COMPARED: a pair may hold a judged-absent arc in the
+            # vessel beside its supernatant arcs, and then "every arc of this pair rests on a supernatant"
+            # is false. Exactly 1 of the 26 live pairs is that pair, Escherichia coli <- Bacteroides
+            # thetaiotaomicron, whose drop-out arc in SMGDB00000008 was judged no interaction; the other
+            # 14 pairs that hold a judged-absent arc hold one that rests on a supernatant too, and saying
+            # "compared in the vessel" of those was telling a reader the opposite of the truth two lines
+            # under a heading that says the organism was never in a vessel (found in review, 2026-12-22,
+            # both halves). The arcs are read from the absent network as well, since a run that leaves
+            # them out of the file still draws them in the picture: the heading promised a note that the
+            # published run could never print (found in the same review).
+            where = SPENT_MEDIUM in e.evidence
+            counted = absent.setdefault((e.target, e.source), {"supernatant": 0, "vessel": 0})
+            counted["supernatant" if where else "vessel"] += 1
+            continue
+        if e.strength is None and not _censored(e):
+            continue
+        pairs.setdefault((e.target, e.source), []).append(e)
+    out = []
+    for (affected, actor), arcs in pairs.items():
+        if affected == actor or not all(SPENT_MEDIUM in e.evidence for e in arcs):
+            continue
+        censored = sum(1 for e in arcs if _censored(e))
+        merged = sum(1 for e in arcs if len(e.evidence) > 1)
+        note = (f" ({len(arcs)} arc(s), {censored} of them obligate or abolished)" if censored
+                else f" ({len(arcs)} arc(s))")
+        if merged:
+            note = note[:-1] + f", {merged} merged with a comparison in the vessel)"
+        counted = absent.get((affected, actor)) or {}
+        # "1 arc(s) of this pair rest on a supernatant too and were judged no interaction" -- the verbs
+        # were plural over a count that is 1 in 13 of today's 14 live notes (found in review,
+        # 2026-12-22), so each clause is written in the number it counts
+        judged = [(f"{counted[k]} arcs of this pair {many} and were judged no interaction"
+                   if counted[k] != 1 else f"1 arc of this pair {one} and was judged no interaction")
+                  for k, one, many in (("supernatant", "rests on a supernatant too",
+                                        "rest on a supernatant too"),
+                                       ("vessel", "was compared in the vessel",
+                                        "were compared in the vessel")) if counted.get(k)]
+        if judged:
+            note = note[:-1] + ", and " + ", ".join(judged) + ")"
+        out.append((_label(net.nodes[affected]), _label(net.nodes[actor]), note))
+    return sorted(out)
 
 
 def bounded_cells(net: InteractionNetwork) -> list:
@@ -238,6 +352,12 @@ def bounded_cells(net: InteractionNetwork) -> list:
     bounds: dict = {}
     for edge in net.edges:
         pair = (edge.target, edge.source)
+        # An arc resting on a supernatant is not IN this matrix (`cells` leaves it out), so its bound
+        # cannot be part of a cell's bound: a pair with an in-vessel censored arc and a supernatant one
+        # took the median of the two, which is a bound on no comparison anybody ran (found in review,
+        # 2026-12-22)
+        if SPENT_MEDIUM in edge.evidence:
+            continue
         if _censored(edge) and values.get(pair, 0.0) is None:
             size = getattr(edge, "strength_bound", None)
             bounds.setdefault(pair, []).append(size)
@@ -573,7 +693,38 @@ def about_name(csv_name: str) -> str:
     return stem + ABOUT_SUFFIX
 
 
-def matrix_about(net: InteractionNetwork, csv_name: str = "grownet_matrix.csv") -> str:
+def _settings_block(meta: dict, json) -> list:
+    """The SETTINGS lines of the sidecar, so the empty grid's own short file says what it was run with.
+
+    A setting left at its default is recorded as null, and `meta.no_growth` holds what the run actually
+    applied, so the block read "no_growth_alpha: null" beside 50 obligate and 26 abolished arcs that the
+    test at alpha 0.05 produced. The report prints the effective numbers; this file is the one a reader
+    has beside the grid, so it prints them too (found in review, 2026-12-22).
+    """
+    settings = meta.get("settings") or {}
+    effective = {"no_growth_alpha": "alpha", "no_growth_factor": "factor"}
+    ran = meta.get("no_growth") or {}
+    # ... and a setting the derivation never read is marked here as the report marks it. The sidecar
+    # listed all of them flat, so under the integrated form it printed 8 keys -- among them
+    # `include_dropout: true` where that form derives no drop-out arc, and `metric` where the metric
+    # changes nothing -- as if each had shaped the grid (found in review, 2026-12-22).
+    unused = set(meta.get("settings_not_used") or ())
+
+    def note(key):
+        if settings[key] is None and effective.get(key) in ran:
+            return f"   <- the run applied {json.dumps(ran[effective[key]])}"
+        if key not in unused:
+            return ""
+        if key == "no_growth_factor" and settings.get("no_growth_alpha") == 0:
+            return "   <- not read in this run: alpha 0 switches the test off and nothing was censored"
+        return "   <- not read by this derivation, so it did not shape this grid"
+
+    return ["SETTINGS" if settings else "SETTINGS: none recorded; these records were already derived"] \
+        + [f"  {key}: {json.dumps(settings[key], default=str)}" + note(key) for key in sorted(settings)]
+
+
+def matrix_about(net: InteractionNetwork, csv_name: str = "grownet_matrix.csv",
+                 absent_net: InteractionNetwork | None = None) -> str:
     """What the adjacency matrix CSV is, for the file written beside it (#212).
 
     The CSV is a bare grid: no tool, version, date, derivation, metric or threshold, nothing saying rows are
@@ -613,6 +764,20 @@ def matrix_about(net: InteractionNetwork, csv_name: str = "grownet_matrix.csv") 
             lines.append("  from a study or curve that was never read:")
         lines += [f"  {error}" for error in errors]
         lines.append("")
+    if not names:
+        # an empty grid is a file of one empty field: the sidecar described rows, columns, 0 and NA cells
+        # that are not in it and handed the reader an R recipe that errors on it (found in review,
+        # 2026-12-22). It says what the file is and what emptied it, and nothing about cells.
+        lines.append("EMPTY")
+        lines += para("This matrix has no organisms, so " + csv_name + " holds one empty field and no "
+                      "grid. read.csv on it stops with \"first five rows are empty: giving up\" "
+                      "(checked in R 4.6): there is nothing to read. The run that wrote it derived no arc "
+                      "that a matrix takes, either because it derived none at all or because every arc it "
+                      "derived rests on a cell-free supernatant, which has no cell here. The report "
+                      "beside this run says which.")
+        lines.append("")
+        lines += _settings_block(meta, json)
+        return "\n".join(lines) + "\n"
     lines.append("READING IT")
     lines += para("Rows are the affected organism and columns the actor: the cell in row i, column j is the "
                   "effect of j on i. The diagonal is 0, since this is the plain adjacency matrix; the gLV "
@@ -621,18 +786,31 @@ def matrix_about(net: InteractionNetwork, csv_name: str = "grownet_matrix.csv") 
                   f"{EDGE_ATTRIBUTES['strength']}.")
     lines += para(f"Derivation: {derivation_of(net)}. Metric: {', '.join(metrics) or 'not recorded'}. "
                   "Both change every number here, and the file looks the same either way.")
+    # Both sections below are written only where there is something to list, so a file with neither sent
+    # its reader to a list that is not in it (found in review, 2026-12-22). They say so instead.
     lines += para("0 is no arc in this network for the pair: none was derived, the comparison fell below "
                   "the absence threshold" + (f" (k = {k})" if k not in (None, "") else "")
-                  + ", it was hidden as low quality, or the pair's arcs disagree in sign (listed below).")
+                  + ", it was hidden as low quality, the pair's arcs disagree in sign (listed under "
+                  "CONFLICTS below where this file has any), or every arc of the pair rests on a "
+                  "cell-free supernatant and has no cell here, the pairs listed under SUPERNATANT PAIRS "
+                  "below where this file has any. That last reason is not nothing-was-measured: it "
+                  "covers a pair whose recipient did not grow in the supernatant at all.")
     lines += para("NA is a comparison where one side did not grow, so no ratio exists: those cells are "
-                  "listed below with the bound the network's arcs carry.")
+                  "listed under NA CELLS below, with the bound the network's arcs carry, where this file "
+                  "has any.")
     left_out = spent_medium_arcs(net)
     if left_out:
+        # a merged arc can rest on a spent medium AND a co-culture, and then this sentence described only
+        # half of it (found in review, 2026-12-21); it says so rather than calling it a spent-medium arc
+        mixed = sum(1 for e in net.edges
+                    if SPENT_MEDIUM in e.evidence and len(e.evidence) > 1 and e.status != "absent")
+        also = (f" {mixed} of them rest on another comparison as well, merged with this one, so the "
+                "number left out is a median of both." if mixed else "")
         lines += para(f"{left_out} arc(s) of this network are not in this matrix: they compare an organism "
                       "grown in another organism's cell-free supernatant with the same organism grown in "
                       "the plain medium. The actor is not in the vessel there, so its abundance is zero, "
                       "and a cell of this matrix multiplies the actor's abundance. They are in the network "
-                      "file, with evidence spent_medium.")
+                      "file, with evidence spent_medium." + also)
     within = counts(net).get("within_one_organism")
     if within:
         # a within-genus arc has no cell of its own: the diagonal is written there, as the page says (#248)
@@ -641,9 +819,20 @@ def matrix_about(net: InteractionNetwork, csv_name: str = "grownet_matrix.csv") 
     lines += para("In R: read.csv(file, row.names = 1, check.names = FALSE). Without check.names = FALSE, R "
                   "rewrites the organism names in the header and they no longer match the row names.")
     lines.append("")
-    settings = meta.get("settings") or {}
-    lines.append("SETTINGS" if settings else "SETTINGS: none recorded; these records were already derived")
-    lines += [f"  {key}: {json.dumps(settings[key], default=str)}" for key in sorted(settings)]
+    # The LISTS come after every paragraph of READING IT, and each ends with a blank line. The section
+    # below was first written with no trailing blank line, so the two paragraphs above were printed under
+    # its heading as if they were pairs; adding the blank line moved them out of READING IT instead,
+    # leaving them indented under no heading at all between two lists (found in review, 2026-12-22, both
+    # halves). They are written before the first list now, which is where they belong.
+    pairs_left_out = spent_medium_pairs(net, absent_net)
+    if pairs_left_out:
+        lines.append("SUPERNATANT PAIRS: left at 0 because every arc of the pair that this matrix would "
+                     "take rests on a cell-free")
+        lines.append("  supernatant. A pair may hold a judged-absent arc as well, and the note says where "
+                     "each of those was compared:")
+        lines += [f"  {affected} <- {actor}{bracket}" for affected, actor, bracket in pairs_left_out]
+        lines.append("")
+    lines += _settings_block(meta, json)
     lines.append("")
     # a pair of an organism with itself has no cell, so it is not "left at 0": the within-one-organism line
     # covers it (found in review)
@@ -661,7 +850,11 @@ def matrix_about(net: InteractionNetwork, csv_name: str = "grownet_matrix.csv") 
             designs[(_label(net.nodes[affected_id]), _label(net.nodes[actor_id]))] = (
                 "across designs: " + " and ".join(kinds) if len(kinds) > 1
                 else f"within one design: every arc {kinds[0] if kinds else 'unknown'}")
-        lines.append("LEFT AT 0 BECAUSE THE ARCS OF THE PAIR DISAGREE IN SIGN (actor on affected). Some disagree")
+        # named CONFLICTS, which is what the sentence above points a reader at and what no heading in
+        # this file said: the pointer named a section that did not exist, while the NA CELLS and
+        # SUPERNATANT PAIRS pointers beside it resolve (found in review, 2026-12-22)
+        lines.append("CONFLICTS: left at 0 because the arcs of the pair disagree in sign (actor on "
+                     "affected). Some disagree")
         lines.append("  between designs and some within one; each says which:")
         lines += [f"  {actor} on {affected} ({designs.get((affected, actor), 'design not recorded')})"
                   for affected, actor in dict.fromkeys(conflicts)]

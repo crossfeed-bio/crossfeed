@@ -275,8 +275,10 @@ def test_a_species_name_is_in_italics_and_its_strain_is_not():
     assert matrix_image._label_svg("Blautia") == '<tspan font-style="italic">Blautia</tspan>'
     assert matrix_image._label_svg("strain 7") == "strain 7"
     sub = matrix_image._label_svg("Lactobacillus delbrueckii subsp. bulgaricus ATCC BAA-365")
-    assert sub == ('<tspan font-style="italic">Lactobacillus delbrueckii</tspan> subsp.'
-                   '<tspan font-style="italic"> bulgaricus</tspan> ATCC BAA-365')
+    # the space after the rank is OUTSIDE the italic run: inside it, librsvg (which draws the PNG beside
+    # the SVG) collapsed it and wrote "subsp.bulgaricus" (found in review, 2026-12-22)
+    assert sub == ('<tspan font-style="italic">Lactobacillus delbrueckii</tspan> subsp. '
+                   '<tspan font-style="italic">bulgaricus</tspan> ATCC BAA-365')
     assert matrix_image._label_svg("[Clostridium] scindens") == \
         '<tspan font-style="italic">[Clostridium] scindens</tspan>'
 
@@ -611,6 +613,7 @@ def test_the_fills_and_patterns_are_the_ones_the_legend_describes():
     assert len(list(patterns["adj-na"].iter(f"{SVG}line"))) == 1
     assert len(list(patterns["adj-conflict"].iter(f"{SVG}line"))) == 2
     assert len(list(patterns["adj-unfitted"].iter(f"{SVG}circle"))) == 1
+    assert len(list(patterns["adj-no-cell"].iter(f"{SVG}circle"))) == 2
     _, grid = matrix_image.adjacency_cells(NET)
     fills = {}
     for g in _cells(root):
@@ -618,7 +621,8 @@ def test_the_fills_and_patterns_are_the_ones_the_legend_describes():
         fills.setdefault(grid[(i, j)]["kind"], set()).add(g.find(f"{SVG}rect").get("fill"))
     non_value = {kind: next(iter(f)) for kind, f in fills.items() if kind != "value"}
     assert len(set(non_value.values())) == len(non_value), non_value      # every kind its own look
-    assert set(matrix_image.KINDS) == {"zero", "na", "conflict", "unfitted", "nonfinite", "empty", "diagonal"}
+    assert set(matrix_image.KINDS) == {"zero", "na", "conflict", "unfitted", "no_cell", "nonfinite",
+                                       "empty", "diagonal"}
 
 
 def test_the_scale_is_symmetric_when_the_largest_effect_is_negative():
@@ -770,3 +774,230 @@ def test_each_download_link_names_its_search_and_the_file_is_named_as_the_page_s
     assert len(hrefs) == 2 and all("&amp;job=j7&amp;" in h for h in hrefs)
     assert [name for _, name, _ in gui.matrix_images(result)] == [
         "grownet_matrix.svg", "grownet_glv_matrix.Cells_per_mL.svg"]
+
+
+def test_a_pair_whose_arcs_all_rest_on_a_supernatant_is_not_drawn_as_a_pair_with_no_arc():
+    """`matrix.cells` leaves a spent-medium arc out, since a cell multiplies the actor's abundance and
+    that organism was never in the vessel, and the image had no branch for a pair with arcs and no cell:
+    all 26 such pairs of SMGDB00000024 were drawn as "No arc in this search" or as "judged no
+    interaction" over 120 arcs, 10 of them obligate or abolished, which is the strongest result this
+    design gives shown as the weakest (found in review, 2026-12-22). The CSV's sidecar said it in words
+    and the picture said the opposite; the page draws the same picture."""
+    net = records_to_network([
+        _arc("a", "b", 1.0, "S1", ["E1"]),
+        _arc("d", "e", -2.0, "S1", ["E9"], evidence=["spent_medium"]),
+        {**_arc("e", "d", None, "S1", ["E10"], evidence=["spent_medium"]), "outcome": "abolished",
+         "effect": "inhibition"},
+    ])
+    names, grid = matrix_image.adjacency_cells(net)
+    i, j = names.index("E"), names.index("D")                      # row affected, column actor
+    assert grid[(i, j)]["kind"] == "no_cell", grid[(i, j)]
+    # one arc, so the sentence is in the singular: it read "1 arc ... rest on" and was pinned that way
+    # (found in review, 2026-12-22)
+    assert "1 arc of this pair rests on a cell-free supernatant and has no cell in this matrix" in \
+        grid[(i, j)]["hover"]
+    assert "No arc in this search" not in grid[(i, j)]["hover"]
+    censored = grid[(names.index("D"), names.index("E"))]           # the abolished one, also no cell
+    assert censored["kind"] == "no_cell" and "1 arc of this pair" in censored["hover"]
+    # the controls: a pair with a real cell is unchanged, and a pair with no arc still says so
+    assert grid[(names.index("B"), names.index("A"))]["kind"] == "value"
+    assert grid[(names.index("A"), names.index("E"))]["kind"] == "empty"
+    # and the caption carries the reason, as the CSV's sidecar does
+    assert "2 arc(s) of this network rest on a cell-free supernatant and have no cell here" in \
+        matrix_image.adjacency_svg(net)
+
+
+def test_an_arc_resting_on_a_supernatant_is_not_counted_in_a_cell_that_does_have_a_value():
+    """`matrix.cells` leaves a supernatant arc out of the number, and the hover counted it in: a pair with
+    one in-vessel comparison and one supernatant comparison said "the median of 2 arcs" over a number made
+    from one, and named the supernatant arc underneath as a source of it. The same hover on an NA cell
+    counted it among the arcs where one side did not grow (found in review, 2026-12-22). The arcs are
+    named, since they are the pair's, but apart from the number and as what they are."""
+    net = records_to_network([
+        _arc("a", "b", 1.0, "S1", ["E1"]),
+        _arc("a", "b", -3.0, "S1", ["E2"], evidence=["spent_medium"]),
+    ])
+    names, grid = matrix_image.adjacency_cells(net)
+    cell = grid[(names.index("B"), names.index("A"))]                  # row affected, column actor
+    assert cell["kind"] == "value" and cell["value"] == 1.0, cell
+    assert "from 1 arc" in cell["hover"] and "median of 2 arcs" not in cell["hover"]
+    assert "Also 1 arc resting on a cell-free supernatant, which this matrix has no cell for and the "\
+           "number does not include" in cell["hover"]
+    # and on an NA cell, where the count said how many comparisons had a side that did not grow
+    censored = records_to_network([
+        {**_arc("a", "b", None, "S1", ["E1"]), "outcome": "obligate", "effect": "promotion"},
+        {**_arc("a", "b", None, "S1", ["E2"], evidence=["spent_medium"]), "outcome": "obligate",
+         "effect": "promotion"},
+    ])
+    names, grid = matrix_image.adjacency_cells(censored)
+    cell = grid[(names.index("B"), names.index("A"))]
+    assert cell["kind"] == "na", cell
+    assert "no ratio exists (1 arc)" in cell["hover"], cell["hover"]
+    assert "Also 1 arc resting on a cell-free supernatant" in cell["hover"]
+
+
+def test_the_no_cell_hover_says_what_the_arcs_are_and_not_only_that_they_exist():
+    """A reader who hovers a marked cell is told the pair has no cell here, which is the reason; what the
+    arcs SAY was nowhere in the picture. 16 of the 26 live pairs hold arcs that disagree in sign under the
+    rule `matrix.cells` applies, 10 hold an obligate or abolished arc, and a merged arc may rest on a
+    comparison in the vessel as well (found in review, 2026-12-22).
+
+    The sign test first read the strengths alone, which reported 13 of those 16: an obligate or abolished
+    arc HAS a direction and `matrix.cells` counts it, so three live pairs read as agreeing, one of them a
+    single +1.98 beside two abolished arcs -- the strongest result this design gives, pulling the other
+    way (found in the next round of the same review).
+    """
+    net = records_to_network([
+        _arc("d", "e", 2.0, "S1", ["E1"], evidence=["spent_medium"]),
+        _arc("d", "e", -1.5, "S1", ["E2"], evidence=["spent_medium"]),
+        {**_arc("d", "e", None, "S1", ["E3"], evidence=["spent_medium"]), "outcome": "abolished",
+         "effect": "inhibition"},
+    ])
+    names, grid = matrix_image.adjacency_cells(net)
+    hover = grid[(names.index("E"), names.index("D"))]["hover"]
+    assert "3 arcs of this pair rest on a cell-free supernatant" in hover
+    assert "log2 strength -1.5, +2, which disagree in sign, so no one number stands for the pair" in hover
+    # and the censored arcs count in that test, as they do in `matrix.cells`
+    one_way = records_to_network([
+        _arc("d", "e", 1.98, "S1", ["E1"], evidence=["spent_medium"]),
+        {**_arc("d", "e", None, "S1", ["E2"], evidence=["spent_medium"]), "outcome": "abolished",
+         "effect": "inhibition"},
+        {**_arc("d", "e", None, "S1", ["E3"], evidence=["spent_medium"]), "outcome": "abolished",
+         "effect": "inhibition"},
+    ])
+    names_one, grid_one = matrix_image.adjacency_cells(one_way)
+    said = grid_one[(names_one.index("E"), names_one.index("D"))]["hover"]
+    # ... and the sentence names WHAT the single number disagrees with: it read "log2 strength +1.98,
+    # which disagree in sign", a plural claim over one number with nothing to disagree with it on the
+    # page -- the round before pinned the detection and left the wording (found in review, 2026-12-22)
+    assert "which disagree in sign" not in said, said
+    assert ("log2 strength +1.98; with the 2 arcs of this pair that are obligate or abolished the "
+            "directions disagree, so no one number stands for it") in said, said
+    assert "1 arc of them obligate or abolished: the recipient did not grow in the supernatant at all" in \
+        hover
+    # a merged arc rests on a comparison in the vessel as well, and the hover says so rather than
+    # describing half of it: no live pair has one today, since the one spent-media study holds no
+    # biculture or drop-out run of the same pair (measured on the live All network with --merge-arcs,
+    # 2026-12-22), so this is the only place the sentence is exercised
+    merged = records_to_network([
+        {**_arc("d", "e", 2.0, "S1", ["E1", "E2"], evidence=["spent_medium", "biculture"]),
+         "merged_arcs": 2}])
+    names, grid = matrix_image.adjacency_cells(merged)
+    hover = grid[(names.index("E"), names.index("D"))]["hover"]
+    assert ("1 arc of them merged with a comparison in the vessel, so the arc's own number is a median "
+            "of both") in hover, hover
+    # and a judged-absent arc of the same pair is not described as missing from a value: there is none
+    both = records_to_network([
+        _arc("d", "e", 2.0, "S1", ["E1"], evidence=["spent_medium"]),
+        {**_arc("d", "e", 0.0, "S1", ["E4"]), "status": "absent"},
+    ])
+    names, grid = matrix_image.adjacency_cells(both)
+    hover = grid[(names.index("E"), names.index("D"))]["hover"]
+    assert "Also 1 arc compared in the vessel, judged no interaction" in hover
+    assert "not in the value" not in hover
+    # and where the judged-absent arc rests on a supernatant too, which is 26 of the 27 such arcs in the
+    # live picture, the hover says that and not the opposite: this read "compared in the vessel" three
+    # lines under a heading saying the organism was never in one (found in review, 2026-12-22)
+    on_medium = records_to_network([
+        _arc("d", "e", 2.0, "S1", ["E1"], evidence=["spent_medium"]),
+        {**_arc("d", "e", 0.0, "S1", ["E4"], evidence=["spent_medium"]), "status": "absent"},
+    ])
+    names, grid = matrix_image.adjacency_cells(on_medium)
+    hover = grid[(names.index("E"), names.index("D"))]["hover"]
+    assert "Also 1 arc resting on a supernatant too, judged no interaction" in hover, hover
+    assert "in the vessel, judged no interaction" not in hover
+
+
+def test_a_matrix_whose_cells_hold_no_value_draws_no_value_scale():
+    """Every cell of a spent-media matrix reads 0 or is marked as having none, so the scale had no number
+    to show and was drawn as a gradient bar labelled "0 negative / 0 / positive 0" (found in review,
+    2026-12-22)."""
+    net = records_to_network([_arc("d", "e", 2.0, "S1", ["E1"], evidence=["spent_medium"])])
+    image = matrix_image.adjacency_svg(net)
+    assert "no cell of this matrix holds a value, so there is no scale" in image
+    assert "positive 0" not in image and "0 negative" not in image
+    # the control: a matrix with a value keeps its scale
+    with_value = matrix_image.adjacency_svg(records_to_network([_arc("a", "b", 2.0, "S1", ["E1"])]))
+    assert "positive +2" in with_value and "no scale" not in with_value
+
+
+def test_a_supernatant_pair_of_a_glv_matrix_is_given_its_own_reason():
+    """The gLV matrix had no branch for it either, so a supernatant pair was given whichever reason the
+    package recorded for a pair it could not fit -- "no abundance was measured" of a pair whose actor
+    could not have an abundance, never having been in the vessel (found in review, 2026-12-22)."""
+    net = records_to_network([_arc("d", "e", 2.0, "S1", ["E1"], evidence=["spent_medium"])])
+    block = {"organisms": ["D", "E"], "ids": ["d", "e"], "unit": "1/h", "matrix": [[0.0, 0.0], [0.0, 0.0]],
+             "behind": {}, "conflicts": ()}
+    got = {"pairs_left_out": [("D", "E", "no abundance was measured for the actor")]}
+    _names, grid = matrix_image.glv_cells(net, {}, block, got)
+    cell = grid[(1, 0)]                                            # row affected (e), column actor (d)
+    assert cell["kind"] == "no_cell", cell
+    assert "never in the vessel, so it has no abundance to fit against" in cell["hover"]
+    assert "no abundance was measured" not in cell["hover"]
+
+
+def test_the_sign_glyph_is_in_whichever_ink_reads_on_its_cell():
+    """The minus sign is the one mark that carries a cell's sign without color, and it was turned white at
+    half the scale, which is far from white's best: the switch took it from 6.04:1 to 2.75:1, below the
+    3:1 of WCAG 1.4.11 that this picture claims, on 4 cells of the live All matrix (found in review,
+    2026-12-22). Ink beats white up to 81 per cent of the inhibition ramp and 86 per cent of the
+    facilitation one.
+
+    The sweep walks BOTH ramps: it used to walk only 0 to +10, the facilitation ramp, where this glyph is
+    never drawn -- it would have passed with the minus sign unreadable on every orange cell (found in the
+    round after, 2026-12-22). The two worst cases are 4.08:1 on inhibition and 4.09:1 on facilitation.
+    """
+    ramps = {s: min(matrix_image._contrast(fill, matrix_image.readable_ink(fill))
+                    for fill in (matrix_image.color_of(s * v / 10, 10.0) for v in range(0, 101)))
+             for s in (-1, 1)}
+    for sign, worst in ramps.items():
+        assert worst > 3.0, f"the sign glyph falls to {worst:.2f}:1 on the {sign:+d} ramp"
+    assert round(ramps[-1], 2) == 4.08 and round(ramps[1], 2) == 4.09, ramps
+    # the four live cells, at the live scale, which were the ones below 3:1
+    for value in (-6.259, -6.382, -6.628, -6.620):
+        fill = matrix_image.color_of(value, 12.3783)
+        assert matrix_image._contrast(fill, matrix_image.readable_ink(fill)) > 4.5, value
+    # and the ratio itself is the WCAG one, checked against its own definition at the extremes
+    assert round(matrix_image._contrast("#FFFFFF", "#000000"), 1) == 21.0
+    assert matrix_image._contrast("#FFFFFF", "#FFFFFF") == 1.0
+
+
+def test_a_matrix_with_no_value_does_not_advertise_the_convention_for_values():
+    """The legend printed "a negative value is also marked with a minus sign" directly above "no cell of
+    this matrix holds a value", which is every spent-media picture (found in review, 2026-12-22)."""
+    net = records_to_network([_arc("d", "e", 2.0, "S1", ["E1"], evidence=["spent_medium"])])
+    image = matrix_image.adjacency_svg(net)
+    assert "what each cell of this matrix is" in image
+    assert "marked with a minus sign" not in image
+    with_value = matrix_image.adjacency_svg(records_to_network([_arc("a", "b", 2.0, "S1", ["E1"])]))
+    assert "marked with a minus sign" in with_value
+
+
+def test_a_merge_is_said_to_reach_the_vessel_only_where_its_evidence_does():
+    """`merged_arcs` says the arc IS a merge, not that the merge reached into the vessel. The live
+    --merge-arcs run holds 12 arcs the picture calls merges, 10 of them merges of supernatant comparisons
+    only, and the sentence fired on all 12, so it was wrong on those 10 of the 26 pairs the sidecar lists
+    as left out -- the sidecar asks the right question (re-counted live, 2026-12-22, where this docstring
+    first said all 10 merged arcs and "10 of 12 pairs")."""
+    def hover(evidence):
+        net = records_to_network([
+            {**_arc("d", "e", 2.0, "S1", ["E1"], evidence=evidence), "merged_arcs": 2}])
+        names, grid = matrix_image.adjacency_cells(net)
+        return grid[(names.index("E"), names.index("D"))]["hover"]
+
+    assert "merged with a comparison in the vessel" in hover(["spent_medium", "biculture"])
+    assert "merged with a comparison in the vessel" not in hover(["spent_medium"])
+
+
+def test_an_na_cell_names_the_judged_absent_arcs_of_its_pair_as_every_other_kind_does():
+    """The report prints them and three of the four kinds named them; `na` was the one that did not, so a
+    pair whose only number is missing said least about what else was measured (found in review,
+    2026-12-22; no live pair has this shape today)."""
+    present = records_to_network([
+        {**_arc("a", "b", None, "S1", ["E1"]), "outcome": "obligate", "effect": "facilitation"}])
+    absent = records_to_network([
+        {**_arc("a", "b", 0.0, "S1", ["E2"]), "status": "absent", "effect": "none"}])
+    names, grid = matrix_image.adjacency_cells(present, absent)
+    cell = grid[(names.index("B"), names.index("A"))]
+    assert cell["kind"] == "na", cell["kind"]
+    assert "Also 1 arc compared in the vessel, judged no interaction" in cell["hover"], cell["hover"]

@@ -3,7 +3,15 @@ import math
 
 import pytest
 
-from grownet.stats import benjamini_hochberg, benjamini_yekutieli, incomplete_beta, paired, t_cdf, welch
+from grownet.stats import (
+    benjamini_hochberg,
+    benjamini_yekutieli,
+    incomplete_beta,
+    paired,
+    t_cdf,
+    t_sf,
+    welch,
+)
 
 
 @pytest.mark.parametrize("df, critical", [(1, 12.706), (2, 4.303), (4, 2.776), (10, 2.228), (30, 2.042)])
@@ -76,3 +84,31 @@ def test_benjamini_yekutieli_scales_by_the_harmonic_sum():
     assert benjamini_yekutieli([0.01, 0.04, 0.03, 0.005]) == pytest.approx([0.02 * c, 0.04 * c, 0.04 * c, 0.02 * c])
     assert benjamini_yekutieli([0.9, 0.95]) == pytest.approx([1.0, 1.0])       # capped at 1
     assert benjamini_yekutieli([0.01, None])[1] is None
+
+
+def test_a_small_p_value_is_the_tail_itself_and_not_one_minus_the_rest():
+    """`incomplete_beta` is accurate far into the small -- about 1e-12 relative against scipy's `betainc`
+    even at 1e-296 -- and both tests threw that away by taking the tail as `1 - t_cdf(t, df)`: the round
+    trip `1 - (1 - tail)` loses every tail under about 1e-16. A 5-against-5 comparison of means 0 and 8 at
+    sd 0.001 reported p = 0 where the true value is near 1e-30, and at 100 degrees of freedom the collapse
+    begins at |t| 10, well inside the range replicate growth curves reach. A p of 0 becomes a q of 0,
+    passes any q-value filter and caps `significance` at 15 (found in review, 2026-12-22; the smallest
+    p-value in today's corpus is 4.9e-08, well clear of it).
+
+    The reference values are scipy's `2 * t.sf(t, df)`, which the tail now matches to 2e-14 relative.
+    """
+    reference = {(6.0, 10.0): 5.791983e-05, (10.0, 25.0): 2.399393e-10, (20.0, 25.0): 1.468627e-16,
+                 (100.0, 25.0): 8.231981e-45, (100.0, 100.0): 4.862994e-102}
+    for (df, t), expected in reference.items():
+        got = 2.0 * t_sf(t, df)
+        assert abs(got - expected) <= 1e-6 * expected, (df, t, got, expected)
+        # ... and this is exactly what the round trip through the cdf cannot do
+        if expected < 1e-16:
+            assert 2.0 * (1.0 - t_cdf(t, df)) == 0.0, (df, t)
+    # the tests themselves, on data that collapsed to 0
+    tight = welch([0.0, 0.001, -0.001, 0.0005, -0.0005], [8.0, 8.001, 7.999, 8.0005, 7.9995])
+    assert 0.0 < tight["p"] < 1e-25, tight
+    both = paired([0.0, 0.001, -0.001, 0.0005], [8.0, 8.001, 7.999, 8.0005])
+    assert 0.0 < both["p"] < 1e-25, both
+    # and the ordinary case is unchanged, tail and cdf agreeing where both can be computed
+    assert abs(t_sf(2.0, 10.0) - (1.0 - t_cdf(2.0, 10.0))) < 1e-15

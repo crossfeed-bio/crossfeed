@@ -226,6 +226,17 @@ def culture_trace_replicates(client, experiment: dict, species: str, technique: 
         chosen = next((t for t in allowed if len(by_technique.get(t, ())) == 1), None)
         if chosen is None:
             kind = "count" if "od" not in allowed else "series"
+            if not allowed:
+                # The Technique setting named a technique that is none of the ones this comparison can
+                # use, so `allowed` is empty and `_or_list(())` is "": the reason read "no single
+                # culture-level count () to compare as a ratio measured by 16s, the Technique setting",
+                # an empty list where a reader looks for what WAS acceptable (found in review,
+                # 2026-12-22). 16s is in --technique's own help, so a reader meets this.
+                skipped.append((f"{label}: {name}",
+                                f"no per-strain series, and the Technique setting {technique} is none of "
+                                f"the culture-level counts this comparison can use "
+                                f"({_or_list(techniques)})"))
+                continue
             skipped.append((f"{label}: {name}",
                             f"no per-strain series and no single culture-level {kind} "
                             f"({_or_list(allowed)}) {purpose}"

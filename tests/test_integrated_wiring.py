@@ -172,6 +172,11 @@ def test_a_setting_the_derivation_does_not_read_is_recorded_as_such():
     # the ones measured as inert under that form
     assert {"metric", "rate_method", "rate_window", "include_dropout"} <= ignored, ignored
     assert {"no_growth_alpha", "no_growth_factor"} <= ignored, ignored
+    # `capacity_max_fall` bounds the fall from the capacity a rate fit reports, and this form fits no
+    # curve: it was added to the list untested, so deleting it left the suite green (found in review,
+    # 2026-12-22). Measured, not reasoned: SMGDB00000007 derived live under this form with
+    # --capacity-max-fall 0.2 and 0.9 gives 4 arcs both times, byte-identical apart from the settings
+    assert "capacity_max_fall" in ignored, ignored
     # and not the ones it does read, or the mark would be a lie in the other direction
     for key in ("absence_threshold", "correction", "max_adjusted_p", "merge_arcs", "include_absent"):
         assert key not in ignored, key

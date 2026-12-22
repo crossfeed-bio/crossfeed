@@ -32,6 +32,33 @@ def _derive_options() -> set:
     return {opt for action in sub.choices["derive"]._actions for opt in action.option_strings} - {"-h", "--help"}
 
 
+def test_the_arc_attribute_table_defines_the_two_sets_for_every_design():
+    """The field reference is where a reader learns what a number on an arc means.
+
+    Five of its rows defined their field in terms of a co-culture with the source present or absent, which
+    is false of a spent-medium arc, where the source is in neither set: 120 of today's live arcs rest on
+    one, and the table's own `evidence` row explains the design one row apart (found in review,
+    2026-12-22).
+    """
+    fields = help.EDGE_ATTRIBUTES
+    for field in ("n_with", "n_without", "metric_with", "metric_without", "partner_abundance",
+                  "partner_abundance_n"):
+        said = fields[field]
+        assert "co-culture" not in said, (field, said)
+        assert "with the source present" not in said and "with the source absent" not in said, (field, said)
+    # and they say what the two sets are instead, the supernatant among them
+    assert "supernatant" in fields["n_with"] and "plain medium" in fields["n_without"]
+    assert "set that holds the source" in fields["metric_with"]
+    assert "not in the vessel" in fields["partner_abundance"]
+    # and `collection_time`, which the same review reworded and no test read: "Empty on every other arc,
+    # which rests on no supernatant" was false of a merge of several kinds, and reverting it left the
+    # suite green (found in review, 2026-12-22)
+    when = fields["collection_time"]
+    assert "Empty on an arc that rests on no supernatant" in when
+    assert "merged arc that rests on more than one kind of comparison" in when
+    assert "every other arc" not in when
+
+
 def test_every_advanced_setting_is_explained():
     # a setting added to the page without a line on the help page fails here, and a stale line too
     assert set(help.SETTINGS) == set(gui.DEFAULTS)
@@ -831,6 +858,37 @@ def test_the_help_page_and_the_viewer_name_the_format_the_tool_writes():
     page = (Path(__file__).resolve().parents[1] / "gui" / "index.html").read_text(encoding="utf-8")
     example = re.search(r"const EXAMPLE = \{\s*schema:\"([^\"]+)\"", page)
     assert example and example.group(1) == model.SCHEMA, "the viewer's example network is of this format"
-    # and every older id the page names is one the tool still reads, so the history cannot drift either
-    for older in set(re.findall(r"grownet\.interaction_network/v\d+", visible(PAGE))):
+    # And every older id the page names is one the tool still reads, so the history cannot drift either.
+    # The page writes the full id ONCE and the rest as "/v6", "/v5" and so on, so a loop over the full
+    # spelling alone ran on the current id and was satisfied by it (found in review, 2026-12-21).
+    named = {m if m.startswith("grownet") else "grownet.interaction_network" + m
+             for m in re.findall(r"grownet\.interaction_network/v\d+|/v\d+", visible(PAGE))}
+    assert len(named) > 3, f"the format history is no longer on the page: {sorted(named)}"
+    for older in named:
         assert older in model.KNOWN_SCHEMAS, older
+
+
+def test_the_live_corpus_figures_the_help_page_quotes_are_the_ones_last_measured():
+    """The page tells a reader what each setting does to the live All network, in numbers: reverting
+    "356 arcs over 42 organisms / 234 over 30" to the stale "145 / 24, 23 / 11" left the whole suite
+    green (found in review, 2026-12-22). This test cannot derive them -- the suite runs offline and
+    mGrowthDB is live data -- so it pins what was measured, with the date, and a drift means someone
+    re-derived and must update both. The prerelease live check is what re-derives them.
+
+    Measured 2026-12-22 on the live corpus, each with `derive --live --all` and the named flag:
+      all: 42 organisms, 356 arcs | --no-dropout: 30 and 234, so 122 are drop-out arcs
+      censored arcs 76, of which 23 carry a strength_bound and 53 do not; 10 carry a measured 0.
+    """
+    page = " ".join(" ".join(help.SETTINGS[k][2] for k in help.SETTINGS).split())
+    assert "the All network holds 356 arcs over 42 organisms and without it 234 arcs over 30" in page
+    assert "122 of those arcs are drop-out arcs (2026-12-22)" in page
+    fields = " ".join(" ".join(help.EDGE_ATTRIBUTES.values()).split())
+    # re-measured on 2026-12-22, because "0 on 10 arcs" was two claims rolled into one: 11 arcs carry the
+    # bound rule that says the set could not be tested, and the measured 0 is in the metric WITHOUT the
+    # source on 3 of them (2 obligate spent-medium arcs and one flow-cytometry biculture) and in the
+    # metric WITH it on the 8 abolished spent-medium arcs beside them
+    assert "the metric without the source is a measured 0 on 2 arcs, and the metric WITH it on the 8 "\
+           "abolished spent-medium arcs beside them" in fields
+    assert "bound_rule says on each of those 11 arcs" in fields
+    assert "the same arc for 23 of the 76 censored arcs" in fields
+    assert "On the other 53 there is NO bound" in fields

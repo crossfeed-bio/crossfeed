@@ -12,6 +12,7 @@ from publish_all import floor, previous_arcs, release_notes  # noqa: E402
 
 from grownet.model import InteractionNetwork  # noqa: E402
 from grownet.published import FILE, MAX_AGE  # noqa: E402
+from grownet.schema import validate_document  # noqa: E402
 
 
 def test_a_collapsed_derivation_is_not_published():
@@ -669,3 +670,58 @@ def test_the_r_check_refuses_a_skipped_test_in_ci_and_in_make():
     recipe = makefile.read_text(encoding="utf-8").split("r-check:", 1)[1].split("\n\n", 1)[0]
     assert "NOT_CRAN=true R CMD check" in recipe
     assert "grep -q 'SKIP 0 |' grownet.Rcheck/tests/testthat.Rout" in recipe
+
+
+def test_an_arc_left_out_takes_its_orphans_with_it():
+    """A reader of an older format is served a network, not a record of this one.
+
+    Every arc of SMGDB00000024 rests on `spent_medium`, which a reader of /v3 to /v5 does not know, so
+    `_nameable` leaves all 122 of them out; the study and the seven nodes they reached stayed, and the
+    files of 2026-12-21 declared a study with no citing arc and seven nodes with no edge, which is seven
+    floating nodes in Cytoscape. The current format's file holds no such node and no such study.
+
+    A node a surviving arc names in `community` has to stay, with no edge of its own: that field holds
+    node ids, and a reader that resolves them would find them gone. A field the older format does not
+    declare cannot keep a node, because by then nothing in that file names it.
+    """
+    payload = {"format": "grownet.all_result/v1",
+               "network": {"schema": "grownet.interaction_network/v6",
+                           "meta": {"tool": "grownet"},
+                           "nodes": [{"id": "a"}, {"id": "b"}, {"id": "c"}, {"id": "d"}, {"id": "e"}],
+                           "studies": [{"id": "S1"}, {"id": "S24"}],
+                           "edges": [{"source": "a", "target": "b", "effect": "inhibition",
+                                      "evidence": "biculture", "study_ids": ["S1"], "community": ["d"],
+                                      "source_merged_nodes": ["e"]},  # neither format declares this
+                                     {"source": "c", "target": "b", "effect": "facilitation",
+                                      "evidence": "spent_medium", "study_ids": ["S24"]}]}}
+    legacy = publish_all.legacy_payload(payload, "grownet.interaction_network/v5")["network"]
+    assert len(legacy["edges"]) == 1, "the spent-medium arc is one a /v5 reader cannot name"
+    assert [n["id"] for n in legacy["nodes"]] == ["a", "b", "d"], "c went with the arc that reached it"
+    assert [s["id"] for s in legacy["studies"]] == ["S1"], "and so did the study only that arc cited"
+    # the file a /v6 reader gets knows that kind, so no arc is left out and no node goes with one
+    kept = publish_all.legacy_payload(payload, "grownet.interaction_network/v6")["network"]
+    assert len(kept["edges"]) == 2 and [s["id"] for s in kept["studies"]] == ["S1", "S24"]
+    assert [n["id"] for n in kept["nodes"]] == ["a", "b", "c", "d"]
+
+
+def test_the_file_for_an_id_that_declares_a_list_keeps_the_list():
+    """`evidence` is collapsed to one value for the readers who declare one value, and for nobody else.
+
+    The collapse ran for every id in `older_formats()`, which is "every id before the current one", so
+    the next move of the format would have written `all_result.v7.json` with a bare string while every
+    /v7 copy declares a list: each would have refused the file and derived All live, the load the daily
+    artifact exists to prevent (found in review, 2026-12-21). Checked here by moving the manifest on one
+    id, which is the only way to see it before the move happens.
+    """
+    payload = {"format": "grownet.all_result/v1",
+               "network": {"schema": "grownet.interaction_network/v7", "meta": {"tool": "grownet"},
+                           "nodes": [{"id": "a"}, {"id": "b"}], "studies": [{"id": "S1"}],
+                           "edges": [{"source": "a", "target": "b", "effect": "inhibition",
+                                      "evidence": ["dropout"], "study_ids": ["S1"]}]}}
+    as_v6 = publish_all.legacy_payload(payload, "grownet.interaction_network/v6")["network"]
+    assert as_v6["edges"][0]["evidence"] == "dropout", "one value, by the rule those files were written by"
+    assert not validate_document(as_v6), validate_document(as_v6)
+    # and the same payload written for readers of the id that declares a list keeps the list
+    as_v7 = publish_all.legacy_payload(payload, "grownet.interaction_network/v7")["network"]
+    assert as_v7["edges"][0]["evidence"] == ["dropout"]
+    assert not validate_document(as_v7), validate_document(as_v7)

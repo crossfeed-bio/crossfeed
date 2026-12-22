@@ -86,7 +86,11 @@ ADDED = [
     # not one medium, and neither are one donor's supernatants of two sugars. Anchored on "supernatant of",
     # never on "grown on" alone, which SMGDB00000014 uses for the organism and not for the medium
     # ("At monoculture grown on a minimal medium with 0.1% linoleic acid").
-    re.compile(r"\b(?P<compound>supernatant of\s+[^.;]+?)" + _END),
+    # the words vary by study: SMGDB00000022 writes "spent medium of", SMGDB00000023 the same, and with
+    # "supernatant of" alone all 83 of its spent runs reduced to the plain medium's own key, so one
+    # donor's and ten donors' supernatants were one medium (found in review, 2026-12-21)
+    re.compile(r"\b(?P<compound>(?:supernatant|spent medi(?:um|a)|conditioned medi(?:um|a)|culture "
+               r"filtrate) of\s+[^.;]+?)" + _END),
 ]
 REMOVED = [
     re.compile(r"\bwithout (?:initial |added |additional )?" + _COMPOUND + r"(?=\bplus\b|" + _END[3:]),

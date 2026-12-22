@@ -57,6 +57,22 @@ def t_cdf(t: float, df: float) -> float:
     return 1.0 - tail if t > 0 else tail
 
 
+def t_sf(t: float, df: float) -> float:
+    """The upper tail P(T > t) of Student's t, computed as the tail and not as one minus the rest.
+
+    The tail is accurate far into the small: `incomplete_beta` holds to about 1e-12 relative against
+    scipy's `betainc` even at 1e-296. Taking it as `1 - t_cdf(t, df)` threw that away, because the round
+    trip `1 - (1 - tail)` loses every tail under about 1e-16, so both tests below returned p = 0 for
+    ordinary well-separated replicates: a 5-against-5 comparison of means 0 and 8 at sd 0.001 gave 0.0
+    where scipy gives 4.88e-30, and at 100 degrees of freedom the collapse begins at |t| 10. A p of 0
+    becomes a q of 0, passes any q-value filter and caps `significance` at 15, so the number a reader is
+    given for the strongest results in a set was the one number the test cannot produce (found in review,
+    2026-12-22; the smallest p in today's corpus is 4.9e-08, well clear of it).
+    """
+    tail = 0.5 * incomplete_beta(df / 2.0, 0.5, df / (df + t * t))
+    return tail if t > 0 else 1.0 - tail
+
+
 def welch(x, y) -> dict | None:
     """Welch's two-sided t-test of mean(x) against mean(y), or None with fewer than two values per side.
 
@@ -72,7 +88,7 @@ def welch(x, y) -> dict | None:
         return {"t": math.inf if diff else 0.0, "df": math.inf, "p": 0.0 if diff else 1.0}
     df = se2 ** 2 / ((vx / nx) ** 2 / (nx - 1) + (vy / ny) ** 2 / (ny - 1))
     t = diff / math.sqrt(se2)
-    return {"t": t, "df": df, "p": min(1.0, 2.0 * (1.0 - t_cdf(abs(t), df)))}
+    return {"t": t, "df": df, "p": min(1.0, 2.0 * t_sf(abs(t), df))}
 
 
 def paired(x, y) -> dict | None:
@@ -92,7 +108,7 @@ def paired(x, y) -> dict | None:
     if sd == 0:
         return {"t": math.inf if mean else 0.0, "df": n - 1, "p": 0.0 if mean else 1.0}
     t = mean / (sd / math.sqrt(n))
-    return {"t": t, "df": n - 1, "p": min(1.0, 2.0 * (1.0 - t_cdf(abs(t), n - 1)))}
+    return {"t": t, "df": n - 1, "p": min(1.0, 2.0 * t_sf(abs(t), n - 1))}
 
 
 def benjamini_hochberg(p_values) -> list:

@@ -255,7 +255,8 @@ def test_the_page_and_the_command_line_start_from_the_same_defaults():
     # setting is mapped to its option here, so a new setting without a mapping fails too
     from grownet.__main__ import build_parser
     a = build_parser().parse_args(["derive", "--live", "--species", "x"])
-    cli = {"metric": a.metric, "rate_method": a.rate_method, "rate_window": a.rate_window,
+    cli = {"metric": a.metric if a.metric is not None else gui.DEFAULTS["metric"],
+           "rate_method": a.rate_method, "rate_window": a.rate_window,
            "spike_factor": a.spike_factor, "capacity_max_fall": a.capacity_max_fall,
            "absence_threshold": a.absence_threshold,
            "include_low_quality": a.include_low_quality, "include_absent": a.include_absent,
@@ -272,6 +273,11 @@ def test_the_page_and_the_command_line_start_from_the_same_defaults():
            "include_spent_medium": not a.no_spent_medium,
            "derivation": a.derivation if a.derivation is not None else gui.DEFAULTS["derivation"]}
     assert a.derivation is None, "the flag carries no default of its own; the page's is the one default"
+    # and `--metric` is the same since 2026-12-22: gLV mode overrides the metric and announced the
+    # override whenever the flag held its default, so a reader who wrote `--metric growth_rate` was told
+    # it had been overridden while a reader who wrote `--metric auc` was not told at all. A run cannot
+    # tell a choice from a default that is filled in before it is read
+    assert a.metric is None, "the flag carries no default of its own; the page's is the one default"
     assert set(cli) == set(gui.DEFAULTS)
     assert {k: v for k, v in cli.items() if v != gui.DEFAULTS[k]} == {}
 
@@ -1440,3 +1446,42 @@ def test_the_glv_mode_option_lists_every_setting_it_changes():
     readme = " ".join((Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8").split())
     assert ("(growth rates on, drop-out communities off, spent-media experiments off, the comparison on "
             "the growth rate, the integrated form)") in readme
+
+
+def test_the_single_study_path_applies_the_design_flags_and_does_not_only_record_them(tmp_path,
+                                                                                      monkeypatch):
+    """--no-dropout and --no-spent-medium reach the derivation, not just the report's settings block.
+
+    The settings test above drives the parser, and passed while this path handed `derive_interactions`
+    no `spent_medium` at all: a run made with --no-spent-medium reported "off" over 120 arcs that each
+    rest on a supernatant, and gLV mode, which sets the flag because a spent-medium arc is no
+    coefficient, derived them too (found in review, 2026-12-22).
+    """
+    from grownet import __main__ as entry
+    seen = {}
+
+    def recorder(client, study_id, **kw):
+        seen.update(kw)
+        return [], []
+
+    monkeypatch.setattr("grownet.derive.derive_interactions", recorder)
+    class Nothing:                                 # a client that answers everything with nothing
+        def __getattr__(self, _name):
+            return lambda *args, **kw: {}
+
+    monkeypatch.setattr("grownet.mgrowthdb.MGrowthDBClient", lambda **kw: Nothing())
+    monkeypatch.setattr("grownet.gui.chosen_deriver", lambda settings, client: None)
+    out = tmp_path / "n.json"
+    base = ["derive", "SMGDB00000024", "--live", "--out", str(out)]
+
+    entry.main(base)
+    assert (seen["dropout"], seen["spent_medium"]) == (True, True), seen   # the control: both on
+
+    entry.main([*base, "--no-spent-medium"])
+    assert (seen["dropout"], seen["spent_medium"]) == (True, False), seen
+
+    entry.main([*base, "--no-dropout"])
+    assert (seen["dropout"], seen["spent_medium"]) == (False, True), seen
+
+    entry.main([*base, "--glv-mode"])
+    assert (seen["dropout"], seen["spent_medium"]) == (False, False), seen

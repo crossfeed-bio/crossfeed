@@ -1167,8 +1167,12 @@ class IntegratedDeriver:
     # for, and each arc's own `metric` reads integrated:two_stage. It derives no drop-out arc, so
     # `include_dropout` is inert; it has no rate window or rate estimator, because the rate IS a fitted
     # parameter of the row; and the two no-growth knobs belong to the rule it does not have (#215 item 3).
-    ignores = ("metric", "rate_method", "rate_window", "include_dropout",
-               "no_growth_alpha", "no_growth_factor")
+    # and `capacity_max_fall`: `_measured_plateau` is the only place in this form that could read a
+    # decline limit, and it is called without one, so the report printed the value a reader typed with
+    # no "not read by this derivation" beside it. The steady-state form declares it already (found in
+    # review, 2026-12-22; the measured-plateau path is unreached on today's corpus, so nothing moves).
+    ignores = ("metric", "rate_method", "rate_window", "include_dropout", "include_spent_medium",
+               "no_growth_alpha", "no_growth_factor", "capacity_max_fall")
     needs_client = True
     # this form runs no Welch test and compares no replicate sets, so it says what it does run (#142
     # item 5). The t statistic is the one `_arc_statistics` builds: the mean of the per-replicate log2
@@ -1443,9 +1447,12 @@ class IntegratedDeriver:
                     if window.get("share") is not None and window["share"] < WINDOW_SHARE_CAUTION:
                         cautions.append(WINDOW_PARTIAL)
                     src, tgt = _identity(identities, partner), _identity(identities, target)
+                    # the node's own name where several strains share it, as the replicate comparison does:
+                    # one node carried one label there and the first strain's name here (found in review,
+                    # 2026-12-22)
                     records.append({
-                        "source": src["id"], "source_name": partner,
-                        "target": tgt["id"], "target_name": target,
+                        "source": src["id"], "source_name": src.get("name") or partner,
+                        "target": tgt["id"], "target_name": tgt.get("name") or target,
                         "source_taxon_id": src["taxon_id"], "source_species": src["species"],
                         "source_identity": src["identity"],
                         "target_taxon_id": tgt["taxon_id"], "target_species": tgt["species"],
