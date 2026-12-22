@@ -299,8 +299,27 @@ def _grown_values(reps, species, role, prop, method, skipped, spike_factor, flag
     verdict = grew(used, species, end, alpha, factor)
     if not verdict["grew"]:
         skipped.append((f"{species}: {role}", verdict["reason"] or "no growth"))
+        # a replicate left out for a spike is reported here too: this path returns before `_log_values`,
+        # which is the only place that reports one, so a set the rule judged on two replicates said
+        # nothing at all about the third and produced no `flagged` entry, against that function's own
+        # promise that such a replicate is reported and never dropped in silence (found in review,
+        # 2026-12-22; no live set has this shape today)
+        for i, rep in enumerate(reps):
+            found = spike(rep.curve(species), spike_factor)
+            if found:
+                skipped.append((f"{species}: {role} replicate {rep.name or i}",
+                                _spike_reason(rep, species, found, spike_factor)))
+                if flagged is not None:
+                    flagged.append({"species": species, "role": role, "replicate": rep.name or str(i),
+                                    "ratio": found["ratio"], "times": found["times"]})
         if no_growth is not None:
-            no_growth.extend(f"{species}: {role} replicate {r.name or i}" for i, r in enumerate(reps))
+            # ... and only the replicates the rule actually judged are counted as replicates without
+            # growth: a spiked one is missing data, not a growth result, which is the distinction
+            # `_compare` makes two lines above for UNUSABLE, and counting it here had an arc report 3
+            # replicates on a side the rule judged on 2 (found in review, 2026-12-22)
+            judged = {id(r) for r in used}
+            no_growth.extend(f"{species}: {role} replicate {r.name or i}"
+                             for i, r in enumerate(reps) if id(r) in judged)
         return []
     return _log_values(reps, species, role, prop, method, skipped, spike_factor, flagged, no_growth)
 
@@ -413,7 +432,7 @@ def interaction_strength(mono_a, mono_b, co, species_a: str, species_b: str, met
         if c["outcome"] in (OBLIGATE, ABOLISHED):
             # the side that did not grow, and what the rule that said so bounds its metric by (#129)
             which = monos if c["outcome"] == OBLIGATE else co
-            bound = no_growth_bound(which, species, end, method, no_growth_factor)
+            bound = no_growth_bound(_unspiked(which, species, spike_factor), species, end, method, no_growth_factor)
             bound["side"] = "without" if c["outcome"] == OBLIGATE else "with"
             bound["rule"] = (f"{bound['rule']}"
                              + (f" ({species} {bound['side']} the partner)" if bound["value"] else ""))
@@ -477,7 +496,7 @@ def spent_medium_strength(in_spent, in_plain, species: str, method: str = "auc",
     bound = None
     if c["outcome"] in (OBLIGATE, ABOLISHED):
         which = in_plain if c["outcome"] == OBLIGATE else in_spent
-        bound = no_growth_bound(which, species, end, method, no_growth_factor)
+        bound = no_growth_bound(_unspiked(which, species, spike_factor), species, end, method, no_growth_factor)
         bound["side"] = "without" if c["outcome"] == OBLIGATE else "with"
         bound["rule"] = (f"{bound['rule']}"
                          + (f" ({species} in the {'plain' if c['outcome'] == OBLIGATE else 'spent'} medium)"
@@ -588,7 +607,8 @@ def dropout_interaction_strengths(full, dropouts: dict, method: str = "auc",
             bound = None
             if c["outcome"] in (OBLIGATE, ABOLISHED):
                 which = reps_t if c["outcome"] == OBLIGATE else full_t
-                bound = no_growth_bound(which, target, window[1], method, no_growth_factor)
+                bound = no_growth_bound(_unspiked(which, target, spike_factor), target, window[1],
+                                        method, no_growth_factor)
                 bound["side"] = "without" if c["outcome"] == OBLIGATE else "with"
                 where = without_role if c["outcome"] == OBLIGATE else "full community"
                 if bound["value"]:

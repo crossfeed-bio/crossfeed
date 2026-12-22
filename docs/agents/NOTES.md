@@ -15,6 +15,166 @@ Rules for this file:
 
 ## Current state
 
+- 2026-12-22: **an eighth round: the arithmetic was right and the accounting of it was not.** All 146
+  spent-medium arcs of the one spent-media study were rebuilt from the raw curves with numpy (strength,
+  sd, se, outcome, both metrics, the bound, the window) and matched to the last digit, as did every
+  matrix cell, both corrections and both merges. Lessons:
+  - **A negative the tool itself disproves is the cheapest bug to find and the easiest to ship.** The page
+    said "mGrowthDB holds these strains, but no study grows them" for a species whose arcs the same tool
+    publishes 120 of every day. Nothing was inconsistent *within* one surface; the contradiction only
+    appears when you ask one surface about what another already answered. Worth doing deliberately: take
+    each claim a surface makes and look for the surface that contradicts it.
+  - **Do not take an external index as the whole truth about data you have read yourself.** The crawl had
+    already seen where every taxon is; the query asked the search instead. Where a service answers a
+    question you can also answer from what you hold, hold both and union them, and say in the code why.
+  - **A fake whose two answers disagree tests nothing about either.** Two clients answered every study id
+    with the same payload while their own `search` named one or two. No test caught it; a fix that made
+    the product consistent made the suite take twenty minutes, which is how it surfaced. A fake's answers
+    must be consistent with each other, or it is not a model of anything.
+  - **`1 - cdf` is not a tail.** It is exactly 0 below about 1e-16 in double precision, so the most
+    significant results were reported as p = 0.0. Compute the tail you need directly and check it against
+    a reference over the range it will actually see.
+  - **Counts that describe one set must partition it.** Three counts described the arcs of a matrix and
+    one arc was in two of them. Write the identity down (`arcs + left_out + self == edges`) and assert it,
+    rather than checking each count alone.
+  - **A number measured once needs measuring again when the thing it measures moves.** Five figures in
+    comments written one round earlier were wrong, and the test pinning one of them swept the wrong half
+    of the range: it would have passed with the glyph unreadable on every cell it is drawn on. A sweep
+    must cover the range the claim is about, and a figure in a comment should say when it was measured.
+  - **An empty output is an output.** A matrix with no organisms got six paragraphs about its rows, its
+    columns, its 0 cells and its NA cells, and an R recipe for a file R refuses to read. Ask what each
+    surface says when the thing it describes is empty.
+
+- 2026-12-22: **a seventh round, which found where a sentence and the code it describes drifted apart.**
+  Ten of the twelve surface findings were wrong against today's corpus, not merely fragile. Lessons:
+  - **A predicate that is true of the arc is not the predicate the sentence needs.** `merged_arcs` says an
+    arc IS a merge; the hover said the merge reached into the vessel. Both are about merging, so the wrong
+    one reads as right in review, and it fired on all ten live merged arcs. The file beside the grid asked
+    the right question (`len(evidence) > 1`) in the same release, and the two disagreed on ten of twelve
+    pairs. When two surfaces describe one fact, derive both from one helper or expect them to diverge.
+  - **A censored arc has a direction even though it has no number.** The picture's sign test read the
+    strengths and so saw 13 contradictory pairs where `matrix.cells` counts 16, and the three it missed
+    include the one holding a single +1.98 against two abolished arcs. Any count written beside a matrix
+    must apply the matrix's own rule, by calling it where possible.
+  - **Explaining a gap by the wrong mechanism is worse than not explaining it.** The page attributed a
+    17-arc gap to arcs merging by their median when 14 of it is the grid REFUSING to merge a pair whose
+    arcs disagree. A reader checking the sidecar finds those pairs listed under a heading that says the
+    opposite of the page.
+  - **A contrast threshold is a measurement, not a taste.** White ink was switched on at 30 per cent of
+    the scale, which is where white is at its worst against this palette: 2.77:1 on four live cells, under
+    a paragraph of ours claiming WCAG 1.4.11's 3:1. Ink beats white up to about 87 per cent. The rule is
+    now `readable_ink`, which computes the ratio for both and takes the better; the worst case anywhere on
+    the scale is 4.09:1. Where a threshold decides whether something can be read, compute it.
+  - **Fixing a layout bug can move it.** Round 6 gave the supernatant-pairs list the trailing blank line
+    every other section has, which took the two READING IT paragraphs out from under its heading and left
+    them under no heading at all, between two lists. The fix was the order, not the blank line: the
+    paragraphs belong before the first list.
+  - **"The strongest" and "the sharpest" are different arcs.** METHOD_NOTES named 1.87 against an sd of
+    0.09 as the strongest two-replicate arc; it is the sharpest. The strongest is +2.33 against 0.28. Where
+    a note quotes one extreme of a set, say which extreme and re-derive it.
+  - **One sentence should carry one count.** Help's "the measured area, which is 0 on 10 arcs" rolled up
+    three different facts: 11 arcs carry the bound rule, the metric WITHOUT the source is a measured 0 on
+    2 of them, and the metric WITH it is 0 on the 8 abolished ones. A reader could not have got any of the
+    three right from the sentence.
+  - **A measurement of an empty set proves nothing.** A test docstring reported that two runs of the steady
+    derivation differing only in `--correction` give byte-identical arcs. They do: that derivation produces
+    no arc anywhere in mGrowthDB today. The assertion is sound and the measurement was theatre. Say
+    "asserted" where it is asserted.
+  - A round can find no behavioural defect and still be worth running: the reader's eight new rules changed
+    no live answer, all 267 donor phrases having already been read correctly, and every one of them closes
+    a case the corpus is one study away from.
+
+- 2026-12-22: **a sixth round, on the fifth round's own fixes**, which is where two of them turned out to
+  be wrong rather than incomplete. Lessons, each paid for:
+  - **A sentence can become more precise and more false in one edit.** Open question 2 of METHOD_NOTES was
+    rewritten to say the alternative control rule adds 48 comparisons "that the tool records as absent".
+    Re-derived live: 41 of the 48 are present arcs, the strongest |log2| 1.87 against sd 0.09. The earlier
+    vaguer wording was wrong too, but the rewrite put a number on it and so made it quotable. Re-derive
+    before rewording a measurement, even when only the wording changes.
+  - **A caution is emitted by a rule, not by a reason.** A new README sentence promised the
+    `zero_at_start` caution on every arc resting on a zero-start set; `zero_start_cautions` emits it only
+    for an obligate or abolished comparison, so 136 of 146 arcs in the one spent-media study carry none.
+    Check what a field is written by, not what it is for.
+  - **"The cell is NA" is a claim about a file.** An arc resting on a supernatant has no cell in the
+    adjacency matrix at all, so the report telling its reader to look for NA sent them to a 0 that the
+    sidecar reads as "no arc". Any sentence about another artifact has to be checked against that
+    artifact, not against the code that writes this one.
+  - **An argparse default makes a choice indistinguishable from a default.** gLV mode announced
+    overriding `--metric growth_rate` (nothing was overridden) and overrode `--metric auc` in silence.
+    A flag whose value may be overridden later carries no default of its own: resolve it where the run
+    resolves everything else, as `--derivation` already did.
+  - **A guard that widens to catch a miss can drop a hit.** Widening the donor-as-subject check from "the
+    subject resolves to the donor alone" to "the donor is among the matches" cleared a real disagreement
+    between a description and mGrowthDB's own record. What distinguished the two cases was not what the
+    subject resolves to but where it stood in the sentence.
+
+- 2026-12-22: **a fifth round, and what a picture can say that words cannot**. The adjacency image drew
+  every pair whose arcs all rest on a cell-free supernatant as "No arc in this search" or as judged no
+  interaction: 26 pairs of the live corpus, 120 arcs, 10 of them obligate or abolished, which is the
+  recipient not growing in the supernatant at all. The CSV's sidecar said it in words one file away and
+  the picture said the opposite. Four lessons. (1) **A surface that leaves something out must say so on
+  the surface**: `matrix.cells` had always left these arcs out for a good reason, and every other reader
+  of that function (the run line, the sidecar, the page) had been taught to say it, while the drawing
+  inherited "empty" as its default and said nothing. Ask of each surface what its DEFAULT states, not
+  only what its branches state. (2) **A sentence corrected for a merged arc has neighbours in the same
+  paragraph**: the fourth round fixed the run-and-control sentence and the collection sentence of the
+  spent-medium block for merges and left the clause asserting one carbon source, which is false of all 10
+  live merges (they span five sugars). The lesson of round four was the same one, one paragraph over.
+  (3) **Two copies of one list is a defect even while they agree**: `_ABBREV` and the lookbehinds of
+  `_NOT_A_NAME_DOT` were two hand-written copies, and where they disagree the terminator is blocked while
+  the body refuses the character, so the donor reader matches nothing: deleting `subsp`, the one
+  abbreviation the live study writes, left the whole suite green. One constant, and a test that names the
+  entries instead of looping over the module's own list (a loop passed by not testing what was deleted).
+  (4) **A guard written as equality is a guard for one shape**: the donor-as-subject guard compared the
+  matched names to the donor's by set equality, so a preculture clause naming the donor by SPECIES gave a
+  superset and the run was refused with the very sentence the guard exists to remove. Membership, not
+  equality, wherever a resolver may return more than it was asked about.
+
+- 2026-12-22: **a fourth round, and the first behavioural defect since the first one**. `derive <STUDY>
+  --no-spent-medium` recorded the flag in the report's settings block and never passed it to the
+  derivation, so a run made with it printed "off" above 120 arcs that each rest on a supernatant, and gLV
+  mode, which unticks that setting because such an arc is no coefficient, derived them too. The `--all`
+  path and the page both honored it. Three lessons. (1) **A flag is not wired until a test derives with it
+  and without it**: the settings test drove the parser, asserted the settings dict, and stopped, and it
+  covered this flag by name. Assert the call, or better the output. (2) **A fix answers the question it
+  was given, so check its neighbours**: the 2026-12-21 fix for a merged arc's experiments asked whether
+  the arc holds several evidence KINDS, which is true of the case that was reported and false of a merge
+  of one kind, so a merge of five spent-medium arcs still named four other spent runs as controls of
+  itself. The condition was always "was this merged". (3) **A rule about text is worth writing as what the
+  text IS, not as what may follow it**: the name-period rule was rewritten three times, each spelling
+  letting a clause run into the next sentence (the capital after `(?i)`, then the digit of "16S rRNA", then
+  the "var" inside "cultivar"), and only the version that names what a name writes (a genus initial, an
+  epithet, an abbreviation plus a designation, a period between digits) stopped. mGrowthDB already writes
+  the shape that broke it: SMGDB00000016 breaks a sentence before a digit.
+
+- 2026-12-22: **a third round against the same work**, after the second round's fixes were in. Twenty-two
+  more defects, nearly all of them in what the tool SAYS rather than in what it computes, and the pattern
+  is worth keeping. Three lessons. (1) **A patch that changes words needs a test of the words**: five
+  surfaces reworded on 2026-12-21 for the spent-medium design could each be reverted with the whole suite
+  green (the help page's arc-attribute table, the legend's censored rows, the page's replicate header, the
+  merged arc's method sentence and the no-control reason), and one of them, the help table, had not been
+  reworded at all. Where a sentence is the fix, assert the sentence. (2) **Re-derive every number in the
+  record before a release, not once when it is written**: "314 to 462 arcs", "148 arcs from study 24" and
+  five figures beside them were all two arcs stale within a day, because a later fix refused two runs; the
+  arithmetic stayed consistent and only the record was wrong. (3) **A rule stated in a comment is not a
+  rule**: "a period belongs to the name when a lowercase letter or a digit follows it" was written under a
+  case-insensitive pattern, so it matched the capital that starts the NEXT sentence, and the donor of
+  "... ATCC 15697. The cells were harvested after 72 h." was the whole of that sentence too. The fix names
+  the abbreviations a name actually writes.
+
+- 2026-12-22: **the same review, attacked again**, which is the only way the first round's own fixes get
+  read: fourteen more defects, six of them in yesterday's patch. Three lessons. (1) **A fallback that
+  guesses is worse than a field that says nothing**: the collection clause kept "the study's own words"
+  when it could not parse a time, and those words were usually the donor phrase, so the report printed
+  "supernatant collected of Bifidobacterium bifidum JCM 1254 grown on lactose, filtered through a 0". It
+  is gone; `unrecorded` is the honest answer. (2) **When two records of one run disagree, refuse the run**:
+  mGrowthDB names the organism in the description and again in `communityStrains`, and two runs of
+  SMGDB00000024 disagree; the derivation believed the structured field and published an arc about the
+  wrong organism. (3) **A rule that lives in two files drifts in one of them**: "which ids hold one
+  evidence value" was fixed in `schema.py` and left as "every id before the current one" in
+  `publish_all.py`, where the next move of the format would have published a /v7 file every /v7 copy
+  refuses. It is one function in `model.py` now, and both call it.
+
 - 2026-12-21: **a review of the whole spent-media stack, against the merge of every open pull request**,
   found fourteen defects worth fixing and three questions for the humans (#377). Three lessons for the
   next agent. (1) **A published schema is not checked by `grownet validate`**: `validate_document` got a
@@ -70,9 +230,9 @@ Rules for this file:
   one. Advanced settings has its FIRST heading, `<div class="group">` with the new `.group` style in
   `brand.py`: "Which comparisons the replicate derivation includes", over the two comparison settings, as
   Karoline asked on 2026-12-20. A later task may group the rest of that list the same way.
-  Live: the All network goes 462 to 314 arcs with the setting off, the 148 removed are all spent-medium,
+  Live: the All network goes 460 to 314 arcs with the setting off, the 146 removed are all spent-medium,
   none is added, and **no field changes on any remaining arc** except the corrected p-value, on 206 of
-  them, because the correction spans 148 fewer tests. The same is true of `--no-dropout` and always was.
+  them, because the correction spans 146 fewer tests. The same is true of `--no-dropout` and always was.
   The report's generic "with / without" wording is wrong for this design (both sides hold the same one
   organism and the medium differs), so an arc of it reads "in the spent medium / in the plain medium" and
   carries a line naming the donor, the recipient, the run and its control.
@@ -91,8 +251,8 @@ Rules for this file:
   copy and send it to derive All live. The value is in a field every published format declares, so the arc
   itself goes: `publish_all.LEGACY_EVIDENCE` says what each format's readers know, `legacy_payload` filters,
   the run log says how many per file, and `live_check` subtracts `left_out_for` before comparing the arc
-  counts (both read that one function, so they cannot disagree). Live on 2026-12-20: 462 arcs in the /v6
-  file, 314 in each of /v3, /v4 and /v5, which is what those copies are served today, so nothing installed
+  counts (both read that one function, so they cannot disagree). Live on 2026-12-22: 356 arcs in the /v6 and /v7
+  files, 236 in each of /v3, /v4 and /v5, which is what those copies are served today, so nothing installed
   changes until it upgrades.
   **A merged arc** carries a collection time only where every arc in it rests on a supernatant. What a
   merged arc should say about evidence of several kinds is a question for the humans, now in METHOD_NOTES
@@ -110,14 +270,17 @@ Rules for this file:
   out of `matrix.cells` (a cell multiplies the actor's abundance, which here is zero) with the count in the
   file beside the grid, and out of `monoculture_rates` (a run in another organism's leftovers is not a
   monoculture of its own). The setting is `spent_medium=True`; its checkbox is #360.
-  **Live over SMGDB00000024**: 148 arcs from the 150 non-self runs. 138 quantified, 8 abolished, 2
-  obligate, 17 on a single spent-side replicate (the others had an area of zero). The whole of mGrowthDB
-  goes from 314 to 462 arcs and 35 to 42 organisms; no existing arc moves except its corrected p-value,
-  which every arc's does because the correction spans 148 more comparisons.
-  **Read the numbers before quoting them.** 113 of the 138 are negative, median -2.13. With the control
+  **Live over SMGDB00000024, re-derived 2026-12-22**: 146 arcs from the 150 non-self runs (two have no
+  control, two name different organisms in their description and in their record). 136 quantified, 8
+  abolished, 2 obligate, 17 on a single spent-side replicate (the others had an area of zero). The whole of
+  mGrowthDB goes from 314 to 460 arcs and 35 to 42 organisms, or 236 to 356 counted as the published file
+  counts them; no existing arc moves except its corrected p-value, which every arc's does because the
+  correction spans 146 more comparisons. Re-derive before quoting any of these: they are of a live
+  database, and two reviews have already moved them.
+  **Read the numbers before quoting them.** 111 of the 136 are negative, median -2.13. With the control
   Karoline chose, the standard medium holds its carbon source while the spent medium is carbon-free base
   plus supernatant, so most of the comparison is the donor having eaten the sugar. By carbon source: none
-  of the 28 lactose arcs is positive (median -4.48), against 4 of 27 on 2'FL, 2 of 27 on LNT, 9 of 29 on
+  of the 28 lactose arcs is positive (median -4.48), against 4 of 27 on 2'FL, 2 of 27 on LNT, 9 of 27 on
   LNnT and 10 of 27 on 3'SL. A no-supernatant carbon-free control would separate depletion from what was
   left behind; this study holds none. Said to Karoline on 2026-12-20, not acted on.
   **Two gotchas for whoever is next.** A new parameter of `interactions_from_replicates` goes LAST: callers

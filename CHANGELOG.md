@@ -20,6 +20,110 @@ content.
 
 ### Added
 
+- **A second review round, and what it found** (#377). The published JSON Schema now says which form of
+  `evidence` belongs to which format id, in draft-07 `if`/`then` on the document's own id, so a `/v7` file
+  holding the older single value is refused by the schema downstream tools validate against and not only
+  by `grownet validate`; `jsonschema` is a development dependency for the test that runs it, which is the
+  first time anything in this repository has read the published schema with a real validator. The file
+  written for readers of an older format keeps the list where that id declares a list, so the next move of
+  the format cannot publish a file every current copy refuses. The daily check validates the published
+  file as written, where it used to validate what the model read back from it, which turned the older
+  single value into a list before anything looked. `grownet validate` tells a reader of an older file that
+  `evidence` there is one kind, which is the field whose meaning the id carries, instead of naming
+  `significance`, whose meaning has not moved since `/v1`.
+
+  In the reading: a run whose description names an organism no record of its study matches as the run
+  writes it is read as before, since a rename cannot be told from a mistake, but where the description's
+  organism does match records of that study and the recorded one is not among them the run is refused,
+  with both records named, where the arc used to go out as if the recorded strain had grown
+  (two runs of SMGDB00000024, one of them beside an arc of the same pair and medium with a contradictory
+  strength; that study derives 120 arcs now, where it derived 122). A donor the study writes as a bare
+  designation, "spent medium of 1F187", reaches its record `Vibrio tasmaniensis 1F-187`, where two of
+  SMGDB00000023's four spent runs said no strain of the study is that. Two unidentified species of one
+  genus are two organisms, so a run between them is an arc and not competition within one species (a
+  decision this release takes and the method notes put to the collaboration). The donor's
+  name ends at a comma, as the rule always said. The collection time is read from the words the study uses
+  for the medium, so a study that writes "spent medium" throughout can state one; a reading of the
+  recipient's own curve is not a collection time, whatever verb it carries; and a time this cannot read
+  says so plainly instead of printing a fragment of the donor clause as when the supernatant was taken.
+
+  A third round, after those fixes (#377 as well). What the tool says about its own arcs: the help page's
+  arc-attribute table, where a reader learns what a number means, defined five fields by a co-culture with
+  the source present or absent, which is false of the 120 live arcs resting on a supernatant; the legend's
+  obligate and abolished rows named a with-set and a without-set a supernatant comparison has not; the
+  page's table headed its two replicate counts without saying which set each is; and the table of what a
+  merged arc carries described the rule for `method` that this release replaced. All four now say what the
+  arcs in front of the reader rest on. The run a self-comparison refuses is no longer called the diagonal
+  of the interaction matrix, since two strains of one species can be two nodes of the network, and 15 runs
+  of SMGDB00000024 are such a pair. A refused run is named by its experiment id as well as by its name, so
+  a reader can look it up. A node that stands for several strains carries ONE name, spelled as the records
+  spell it, on its arcs, on the page, in the matrix and in the rates table, where the name was taken per
+  strain and a taxon id covering two species wrote two. The collection clause and the donor's name read a
+  period inside a name as part of it, which the rule always said and a case-insensitive pattern undid. The
+  published schema now also carries the rule that only an arc resting on a supernatant may name a
+  collection time, so the two validators agree on it. The numbers this release reports were re-derived
+  live: 460 arcs over the whole of mGrowthDB where it said 462, and 146 from SMGDB00000024 where it said
+  148.
+
+- **A fourth review round: the counts, the statistics and one false negative** (#377). A species query
+  now reads the studies the species list saw holding a species as well as the studies mGrowthDB's strain
+  search returns for it, because the search is missing strain-to-study associations: for 13 of the 28
+  studies that tag strains with NCBI ids it names the study for not one of its taxa, and for 41 of 108
+  taxa it returns nothing at all. The spent-media study is one of those 13, so a query for a species it
+  grows found no study and the page said "mGrowthDB holds these strains, but no study grows them" while
+  the daily network over every study holds 120 arcs from that study. Asking for one species it grows now
+  returns 10 organisms and 120 interactions where it returned none. **This changes what a species query
+  returns**: where mGrowthDB's index was incomplete for a species, the query reaches the studies it
+  missed. The daily network over every study is unaffected and is arc-for-arc what it was.
+  A p-value below about 1e-16 was reported as exactly 0, the upper tail having been computed as one minus
+  the lower: the tail is now computed directly and matches SciPy to 2e-14 down to 1e-198. The no-growth
+  bound and its reason were measured over different replicates where one replicate was dropped as a
+  spike, and a spiked replicate could be counted as not having grown with nothing saying the spike was
+  why. The three counts a matrix reports are now a partition: an arc of an organism with itself was
+  counted both as left out and as in a cell, and the arcs a sign disagreement keeps out of a cell counted
+  pairs of an organism with itself, which have no cell to be kept out of. The line printed when a matrix
+  image is written says what the matrix line says, the clause about arcs of an organism with itself
+  included, and neither says "1 organisms". A matrix with no organisms says it is empty and what emptied
+  it, instead of describing rows, columns and cells it has none of and giving an R recipe for a file R
+  stops reading. The file beside a matrix marks a setting the derivation never read, as the report does,
+  which under the integrated form is eight of them. Two outputs of one run can no longer name one file
+  and overwrite each other, the sidecar a matrix writes beside its own file included. `--no-cache` now
+  derives live rather than serving the network derived once a day, which is itself up to 36 hours old.
+  Five figures in comments and docstrings were corrected against live measurement, and a test that pinned
+  the readability of the minus sign swept only the ramp the minus sign is never drawn on.
+
+- **A third review round: what the surfaces claimed, measured** (#377). Every sentence this release puts
+  in front of a reader about a supernatant arc was re-derived from the live corpus, and ten were wrong.
+  The picture said a judged-absent arc of a pair "was compared in the vessel" on 26 of the 27 such arcs it
+  names, three lines under a heading saying the organism was never in a vessel; it now reads where each
+  was actually compared. The file beside the grid promised a note about those arcs that a normal run could
+  never print, because a run keeps its judged-absent arcs apart from the network: it reads them now, as
+  the picture already did. "Merged with a comparison in the vessel" fired on all ten merged arcs of a
+  live `--merge-arcs` run, every one of them a merge of supernatant comparisons alone, and disagreed with
+  the file beside it; a merge is said to reach the vessel only where its evidence does. The picture's sign
+  test read the strengths alone and so called 13 pairs contradictory where the matrix's own rule counts
+  16: an obligate or abolished arc has a direction, and one live pair holds a single +1.98 beside two
+  abolished arcs. The page explained the gap between the arcs that reach the grid and the cells they make
+  as arcs merging by their median, when 14 of the 17 are in pairs whose arcs disagree in sign, which is
+  the grid REFUSING to merge; it now names both. An arc from one organism to itself is counted once
+  whatever it rests on, so the page and the picture no longer differ by the two live diagonal supernatant
+  arcs that fell between their two sentences. The sign glyph (the one mark that carries a cell's sign
+  without color) is drawn in whichever ink measurably reads on its cell: it was turned white at 30 per
+  cent of the scale, which took it to 2.77:1 on four live cells, under a paragraph claiming the 3:1 of
+  WCAG 1.4.11; the worst case over the whole scale is now 4.09:1. A matrix with no value in any cell no
+  longer explains the convention for values beside a line saying it holds none. The two paragraphs about
+  reading the file are printed before its lists, not orphaned between them. The legend no longer says a
+  spent-medium arc compares growth "on the same carbon source", since a merged arc unions the comparisons
+  it joined and 10 of the 89 live merged arcs span several. The report says such an arc "is in no cell of
+  the matrix" rather than that the cell "reads 0", which is only true where every arc of the pair rests on
+  a supernatant. Three figures were corrected: the strongest two-replicate arc is +2.33 against an sd of
+  0.28, not the sharpest at 1.87 against 0.09; the measured zero the bound rule reports is in the metric
+  WITHOUT the source on 2 arcs and in the metric WITH it on the 8 abolished ones beside them, with a
+  flow-cytometry arc the third for another reason; and the caution on an arc whose set did not grow says
+  the set could not be tested, the 11 arcs that carry it and the 23 that carry a bound being disjoint.
+  The reader of a study's own wording gained eight rules this round and changed no answer on the live
+  corpus, where all 267 donor phrases were already read correctly.
+
 - **What a review of the spent-media work found, fixed** (#377). The published JSON Schema rejected every
   older file grownet writes, because `evidence` was declared an array while a /v0 to /v6 file holds one
   value: measured with a JSON Schema library on the daily artifacts, 236 errors each on the /v3, /v4 and
@@ -30,13 +134,96 @@ content.
   ("subsp.", "sp.", "str.") no longer ends the donor's name halfway. A donor phrase that reaches several
   strain records is refused rather than silently taking the first, and a route that reaches several falls
   through to the next one. A control has to share the run's base medium, not only its carbon source. A
-  collection clause this cannot read as a time keeps the study's words, where the report used to say the
-  study records none, and a recipient's own sampling interval is no longer read as the donor's harvest
-  time. A spent-medium arc's `method` says what made the number instead of naming a co-culture. The
+  collection clause this cannot read as a time says so, rather than printing a fragment of the donor
+  clause as when the supernatant was taken (the entry above revises this: keeping the study's words was
+  the first fix and a later round of the same review took it out), and a recipient's own sampling
+  interval is no longer read as the donor's harvest time. A spent-medium arc's `method` says what made the number instead of naming a co-culture. The
   network's own limits sentence names this design and the limit the method notes record for it. The
   adjacency matrix's counts, the legend's dash sentence, the page's two sentences about this design and
   the reason a self run gives all say what is true of it. The legend no longer explains a caution the tool
   cannot emit.
+
+- **`--no-spent-medium` is applied on the single-study path, not only recorded.** `derive <STUDY>` handed
+  the derivation no setting for the spent-media design at all, while the report's settings block recorded
+  the flag as asked: a run made with `--no-spent-medium` printed "off" above 120 arcs that each rest on a
+  supernatant, and gLV mode, which unticks the setting because such an arc is no coefficient, derived them
+  too. `derive SMGDB00000024 --live --no-spent-medium` now gives an empty network, as the same run through
+  the page always did. The run line of `--format matrix` reports what the FILE holds (its organisms, its
+  cells, and the arcs that have no cell), where it printed the network's node and arc counts over a grid
+  of zeros, which is what a study of spent-medium arcs alone writes.
+
+  In the report: a merged arc names its experiments without a run-and-control split, since a merge unions
+  the experiments of its members and has neither (a merge of five arcs in SMGDB00000024 named four other
+  spent-medium runs, each the experiment of its own arc, as controls of this one); a merged arc of several
+  kinds says that no collection time travels on it instead of saying none could be read of the study; and
+  the no-control reason names what the search for a control required: the carbon compound without its
+  amount, the recipient's own strain record and the same base medium.
+
+  In the reading: a period ends the donor clause unless a name writes it, which is now stated as what a
+  name writes (a genus initial, an epithet, one of the abbreviations followed by an epithet or a
+  designation, or a period between two digits) rather than as what may follow one. Three earlier spellings
+  of that rule each let a clause run into the next sentence, and the shape is one mGrowthDB already uses:
+  a sentence break before a digit. A collection time is read from the collect verb's own clause, so a
+  recipient's reading time in the same sentence is not reported as the medium's. A clause about the donor
+  is no disagreement between the study's two records of who grew. A node's id no longer depends on which
+  experiment the API listed first where one record of a name carries a taxon id and another carries none,
+  and a node standing for two records of one organism, one with mGrowthDB's brackets around a disputed
+  genus and one without, is named once.
+
+  In the words: the arc-attribute table defines `effect`, `strength`, `metric_with` and `metric_without`
+  for an arc whose source was never in the vessel, as `n_with` and `community` already did; the legend no
+  longer calls an obligate or abolished arc always present, which 110 of the live corpus's 356 arcs are
+  not (a single replicate or a quality flag leaves the status undetermined); the page's replicate column
+  no longer asserts of every row what each spent-medium row denies, and a count that was never computed
+  reads as not computed rather than as a blank cell; the self-run rule is stated as the species rule the
+  code applies, two strains and two nodes included; a spent-medium pair gives one arc per carbon source
+  AND per recipient strain record, which is what it always derived; the drop-out setting's two live
+  totals are re-derived; and the README's `two_replicates` count no longer carries `zero_at_start`'s
+  parenthetical. A `collection_time` that is not a string is refused by `validate_document` as the
+  published schema already refused it.
+
+  A fifth round, on those fixes (#377 as well). What the tool DRAWS: the adjacency picture has a look of
+  its own for a pair whose arcs all rest on a supernatant, where it drew all 26 such pairs of the live
+  corpus as having no arc derived or as judged no interaction, over 120 arcs, 10 of them obligate or
+  abolished; the CSV's sidecar lists those pairs, names the fifth reason a cell reads 0, points at the
+  headings as they are written, and prints the no-growth numbers the run applied beside a setting left at
+  its default. In the report, a merged spent-medium arc no longer claims one carbon source for
+  comparisons that span five. In the reading, the clause about the donor is recognized when the
+  description names the donor by species and not only by its strain name, and a collection time is read
+  only from the medium's own clause on both sides of the verb, so a recipient's counting time after a
+  comma is not reported as when the supernatant was taken; the abbreviations a name writes are one list
+  and not two copies that could disagree, with `serovar` and `biovar` among them; and a node's id is the
+  smallest taxon id where one name carries two, so it does not depend on experiment order at all.
+
+  On the command line: `--min-studies` with `--merge-genera` alone is refused, since the minimum-studies
+  filter runs before the genus merge and the network came out empty with every arc recorded as below the
+  minimum; an empty network names that filter first, where it had been blaming the absence threshold for
+  arcs above it; the sentences a command-line reader meets are free of the page's checkboxes and of its
+  HTML; `--fixture` refuses the four settings it accepted and dropped; `--steady-check` says why no check
+  ran where it ran none; `--technique` with a technique no comparison can use names the ones it can;
+  `--glv-mode` says when it overrides a `--metric` the reader gave; a plugged-in `--deriver` that derives
+  nothing is not told it reads grownet's three designs; and a run the Technique setting narrowed is not
+  called all of mGrowthDB, which took the live network from 42 organisms and 356 arcs to 4 and 15.
+
+  A sixth round, on the fifth round's own fixes, where two of them were wrong rather than incomplete. The
+  report no longer sends a reader of a censored spent-medium arc to an `NA` cell that the matrix does not
+  hold: all 10 such arcs of the live corpus now say the matrix has no cell for them and reads 0, which is
+  what the file says. The method notes' open question about matching a control on the base medium alone
+  is re-derived: the option adds 41 present arcs over 10 organisms, where the note had said it adds
+  comparisons recorded as absent. The README says what the zero-at-start caution actually marks, which is
+  a censored arc and not every arc resting on such a set. In the reading, a name's designation after an
+  abbreviation must be followed by what a name is followed by, so a description whose next sentence opens
+  with a number no longer names a donor from another study; a clause about the donor is recognized by
+  where its subject stands and not only by what it resolves to, so a real disagreement with mGrowthDB's
+  own record is refused again; and a collection time is not read across a new subject, with or without a
+  comma, nor from the recipient's own supernatant. In the picture and the sidecar: a supernatant arc is
+  not counted in a cell it has none of, nor its bound medianed into another cell's bound; the pairs
+  section says what it can claim and ends where the next paragraph begins; the hover names the strengths,
+  the sign disagreement (13 of the 26 live pairs) and the censored and merged arcs; the gLV picture gives
+  such a pair its own reason; no value scale is drawn under a matrix no cell of which holds a number; and
+  a subspecies epithet keeps its space when librsvg draws the name. On the command line, `--min-studies`
+  on a single study is refused whatever is merged, gLV mode announces the metric it overrides and only
+  that, and `--fixture` refuses the two fetch settings it accepted and ignored.
 
 - **The help, the page and the command line catch up with gLV mode and the format** (#375). gLV mode
   leaves out the spent-media experiments as well as the drop-out communities, which five surfaces still
@@ -74,10 +261,12 @@ content.
   design: the recipient grown in a donor's cell-free supernatant against the same recipient's monoculture
   in the plain medium on the same carbon source, one arc per carbon source, with evidence `spent_medium`.
   Such an arc is the effect of what the donor left behind, so it is not a gLV coefficient and is not in the
-  adjacency matrix, which says how many it leaves out. An organism grown in its own supernatant is the
-  diagonal of the interaction matrix and gives no arc. A new advanced setting leaves the whole design out.
-  Deriving everything mGrowthDB holds takes the network from 314 to 462 arcs and from 35 to 42 organisms,
-  all of the new arcs from SMGDB00000024.
+  adjacency matrix, which says how many it leaves out. A run whose donor and recipient are the same
+  species gives no arc, even where they are two strains and two nodes: that is the diagonal of the
+  interaction matrix, which this tool does not derive. A new advanced setting leaves the whole design out.
+  Deriving everything mGrowthDB holds takes the network from 314 to 460 arcs and from 35 to 42 organisms
+  (236 to 356 counted as the published file counts them, which leaves out the comparisons below the
+  absence threshold), all of the new arcs from SMGDB00000024.
 
 - **A culture-level optical density may be compared as a ratio** (#357), for the spent-medium comparison
   and nothing else: the rate and the carrying capacity still refuse it, because a rate depends on the

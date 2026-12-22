@@ -12,9 +12,14 @@ It checks **no numeric type, no `minimum` and no `maximum` and no string type**,
 valid can fail the shipped schema: measured on 2026-10-11, one hand-written network passed
 `grownet validate` and failed the schema nine ways, among them a `strength` of `"big"`, a `significance`
 of -3.0 against `minimum: 0`, a `q_value` of 7.5 against `maximum: 1` and a `n_with` of 2.5 against
-`integer`. A downstream tool that wants the full contract validates the file against
+`integer`. A downstream tool that wants the types, the bounds and the per-id rules validates the file against
 `schema/interaction_network.schema.json` with a JSON Schema library; this validator is the
-dependency-free subset, and `validate_document`'s own docstring has always been accurate about which.
+dependency-free subset of THOSE, and `validate_document`'s own docstring has always been accurate about
+which. Neither is the whole contract: the shipped schema cannot express the referential rules above (an
+arc's `source` and `target` must be nodes of the file, its `study_ids` studies of the file), so a file
+that names a node it does not declare passes the schema and fails here. The rules a reader is most likely
+to act on -- which form `evidence` takes at a given id, and that `collection_time` belongs only to an arc
+resting on a supernatant -- are in both, as `if`/`then` pairs in the schema.
 """
 from __future__ import annotations
 
@@ -29,8 +34,10 @@ from .model import (
     KNOWN_SCHEMAS,
     OUTCOMES,
     QUALITY_FLAGS,
+    SPENT_MEDIUM,
     STATUSES,
     InteractionNetwork,
+    holds_one_evidence,
 )
 
 # The committed copy of the schema, inside a checkout. It is for the repository's own tools, the gate
@@ -144,6 +151,11 @@ META_PROPERTIES = {
                                                 "none"},
 }
 
+def _one_evidence_ids() -> tuple:
+    """The ids whose documents hold ONE `evidence` value, for the schema's own conditional."""
+    return tuple(x for x in KNOWN_SCHEMAS if holds_one_evidence(x))
+
+
 SCHEMA_DOC = {
     "$schema": "http://json-schema.org/draft-07/schema#",
     "$id": "https://raw.githubusercontent.com/crossfeed-bio/crossfeed/main/schema/interaction_network.schema.json",
@@ -215,8 +227,10 @@ SCHEMA_DOC = {
                 # `schema.enum`, and a /v0 to /v6 file holds the single value, so this has to accept both
                 # forms or the published schema refuses every older file the project itself writes: on
                 # 2026-12-21 it refused all four of them, 236 to 358 arcs each, while `validate_document`
-                # called them valid. Which form belongs to which id is the per-id rule below, which a
-                # JSON Schema library cannot express without `if`/`then` per id.
+                # called them valid. Which form belongs to which id is the `allOf` at the end of this
+                # document: draft-07 `if`/`then` on the document's own `schema`, which a review of
+                # 2026-12-21 showed does express the rule, so the published contract keeps it too and
+                # not `validate_document` alone.
                 "evidence": {"anyOf": [{"type": "null"},
                                        {"enum": list(EVIDENCE)},
                                        {"type": "array", "items": {"enum": list(EVIDENCE)}}]},
@@ -286,6 +300,31 @@ SCHEMA_DOC = {
             },
         },
     },
+    # Which form of `evidence` belongs to which id, in the draft this file declares. `definitions.edge`
+    # accepts both, because one document schema covers every id in `schema.enum`; this says which one a
+    # document of a given id may hold, so a downstream tool that iterates `edge["evidence"]` and would
+    # read a bare string as its characters is told the file is wrong rather than valid. Without it the
+    # published schema was strictly weaker than `validate_document`, while the module docstring called it
+    # the full contract (found in review, 2026-12-21).
+    "allOf": [
+        {"if": {"required": ["schema"], "properties": {"schema": {"enum": list(_one_evidence_ids())}}},
+         "then": {"properties": {"edges": {"items": {"properties": {
+             "evidence": {"anyOf": [{"type": "null"}, {"enum": list(EVIDENCE)}]}}}}}},
+         "else": {"properties": {"edges": {"items": {"properties": {
+             "evidence": {"anyOf": [{"type": "null"},
+                                    {"type": "array", "items": {"enum": list(EVIDENCE)}}]}}}}}}},
+        # `collection_time` says when a supernatant was collected, so an arc resting on no supernatant
+        # must not carry one: `Edge.validate` has refused that since /v6 and the published schema said
+        # nothing, so a downstream tool following the docstring accepted 120 arcs of today's file that
+        # grownet itself calls invalid (found in review, 2026-12-22). Both forms of the field, since one
+        # document schema covers every id.
+        {"properties": {"edges": {"items": {
+            "if": {"required": ["collection_time"], "properties": {"collection_time": {"type": "string"}}},
+            "then": {"required": ["evidence"],
+                     "properties": {"evidence": {"anyOf": [
+                         {"const": SPENT_MEDIUM},
+                         {"type": "array", "contains": {"const": SPENT_MEDIUM}}]}}}}}}},
+    ],
 }
 
 
@@ -371,7 +410,7 @@ _MINUS_LOG10_SCHEMAS = tuple(x for x in KNOWN_SCHEMAS if not x.endswith("/v0"))
 # of the id, like the line above: as `tuple(x for x in KNOWN_SCHEMAS if x != SCHEMA)` it meant "every id
 # but the current one", so the next move of the format would have put /v7 in this set and reported every
 # /v7 document, the published one included, as invalid (found in review).
-_ONE_EVIDENCE_SCHEMAS = tuple(x for x in KNOWN_SCHEMAS if int(x.rsplit("/v", 1)[1]) < 7)
+_ONE_EVIDENCE_SCHEMAS = _one_evidence_ids()
 
 
 def validate_document(doc, notes: list = None) -> list:
@@ -464,6 +503,11 @@ def validate_document(doc, notes: list = None) -> list:
         experiments = e.get("experiments", [])
         if not isinstance(experiments, (list, tuple)) or not all(isinstance(x, str) for x in experiments):
             problems.append(f"edges[{i}] experiments must be a list of experiment ids")
+        # The published schema says string or null and this loop said nothing, so a number or a list here
+        # passed one validator and failed the other -- in the one field whose referential rule this module
+        # now claims both validators hold (found in review, 2026-12-22)
+        if e.get("collection_time") is not None and not isinstance(e["collection_time"], str):
+            problems.append(f"edges[{i}] collection_time must be the study's words as a string, or null")
         if e.get("outcome") is not None and e.get("outcome") not in OUTCOMES:
             problems.append(f"edges[{i}] outcome {e.get('outcome')!r} not in {OUTCOMES}")
         # From v7 the field is a list; a document of an older id holds one value and is read as the list
@@ -471,8 +515,13 @@ def validate_document(doc, notes: list = None) -> list:
         # and a file cannot carry the other form unnoticed (#367).
         evidence = e.get("evidence")
         if doc.get("schema") in _ONE_EVIDENCE_SCHEMAS:
-            if evidence is not None and evidence not in EVIDENCE:
-                problems.append(f"edges[{i}] evidence {evidence!r} not in {EVIDENCE}")
+            if evidence is not None and (not isinstance(evidence, str) or evidence not in EVIDENCE):
+                # a list here is not a candidate for the enum, and saying "not in" of one reads as a
+                # misspelling rather than as the wrong form for this id (found in review)
+                problems.append(f"edges[{i}] evidence {evidence!r} must be one of {EVIDENCE}, or null, "
+                                f"which is what {doc.get('schema')} declares"
+                                if not isinstance(evidence, str) else
+                                f"edges[{i}] evidence {evidence!r} not in {EVIDENCE}")
         elif evidence is not None and (isinstance(evidence, str) or not isinstance(evidence, (list, tuple))
                                        or any(v not in EVIDENCE for v in evidence)):
             problems.append(f"edges[{i}] evidence {evidence!r} must be a list of {EVIDENCE}, which is "

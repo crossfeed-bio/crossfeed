@@ -1,6 +1,7 @@
 """Species name to NCBI taxon id, against a fake mGrowthDB client (no live calls)."""
 import pytest
 
+from grownet import taxonomy
 from grownet.taxonomy import resolve_species, species_index
 
 FP, BH, RI = 853, 53443, 536231
@@ -175,3 +176,28 @@ def test_an_organism_known_only_to_its_genus_is_in_that_genus():
     index = {"bacteroides fragilis": {1: "Bacteroides fragilis NCTC 9343"},
              "unclassified bacteroides": {2: "unclassified Bacteroides"}}
     assert resolve_species(["Bacteroides"], index)["taxon_ids"] == [1, 2]
+
+
+def test_the_studies_to_search_come_from_the_crawl_as_well_as_from_the_strain_search():
+    """What mGrowthDB's `search.json` is missing is strain-to-study associations, not whole studies: for
+    13 of the 28 studies that tag strains with NCBI ids it names the study for not one of its taxa --
+    SMGDB00000024, the spent-media study, among them -- and SMGDB00000018 is named for 4 of its 10. Of the
+    108 taxa in the crawl it returns nothing for 41 and misses studies for 23. So no species query could
+    reach the spent-media study while `--all` derives 120 arcs from it, and the page said "mGrowthDB holds
+    these strains, but no study grows them" (found in review, measured live taxon by taxon, 2026-12-22).
+    The crawl is already in hand: it is what resolved the name. Live, the query for Bifidobacterium
+    bifidum went from 0 nodes and 0 edges to 10 and 120.
+
+    mGrowthDB's data are not corrected here; its index is simply not taken as the whole truth where this
+    tool has read the experiments itself.
+    """
+    index = taxonomy.SpeciesIndex({}, studies_with={"398514": ["SMGDB00000024"],
+                                                    "1301": ["SMGDB00000002", "SMGDB00000024"]})
+    assert taxonomy.studies_holding(index, ["398514"], []) == ["SMGDB00000024"]
+    assert taxonomy.studies_holding(index, ["398514"], ["SMGDB00000007"]) == ["SMGDB00000007",
+                                                                             "SMGDB00000024"]
+    assert taxonomy.studies_holding(index, ["1301", "398514"], []) == ["SMGDB00000002", "SMGDB00000024"]
+    # a taxon the crawl never saw adds nothing, and the search's own answer still stands
+    assert taxonomy.studies_holding(index, ["999999"], ["SMGDB00000003"]) == ["SMGDB00000003"]
+    # an index from before this field (a stub, a cached object) is read without failing
+    assert taxonomy.studies_holding({}, ["398514"], ["SMGDB00000003"]) == ["SMGDB00000003"]

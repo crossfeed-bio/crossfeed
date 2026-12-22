@@ -148,6 +148,12 @@ def _nameable(edge: dict, known) -> bool:
     alone (#367).
     """
     values = model.as_evidence(edge.get("evidence"))
+    # A kind they do not know, not a kind they would lose: an arc resting on several kinds they DO know
+    # is written as the one value the pre-/v7 merge rule wrote, which is what a reader of that id saw
+    # before the field became a list, and that is the compatibility this whole module is for. A review of
+    # 2026-12-21 proposed leaving every multi-kind arc out instead; it would take arcs those readers have
+    # always been served out of their files, so it is question 5 of the open decisions and not a change
+    # made here.
     return all(v in known for v in values)
 
 
@@ -224,10 +230,19 @@ def legacy_payload(payload: dict, legacy_schema: str = LEGACY["schema"]) -> dict
             network["edges"] = [e for e in network["edges"] if _nameable(e, known)]
             _drop_dangling(network)
         # and the field itself goes back to the one value those readers' schema declares: a list where
-        # they expect a string is refused by every one of them, whatever its values (#367)
-        for e in network["edges"]:
-            if "evidence" in e:
-                e["evidence"] = legacy_evidence(e.get("evidence"))
+        # they expect a string is refused by every one of them, whatever its values (#367). Only for the
+        # ids that declare one value: this ran for every id in `older_formats()`, which is every id
+        # before the current one, so the next move of the format would have written `all_result.v7.json`
+        # with a bare string and every /v7 copy, which declares a list, would have refused it and derived
+        # All live, the load this file exists to prevent (found in review, 2026-12-21).
+        if model.holds_one_evidence(legacy_schema):
+            for e in network["edges"]:
+                if "evidence" in e:
+                    e["evidence"] = legacy_evidence(e.get("evidence"))
+        else:
+            for e in network["edges"]:
+                if e.get("evidence") is not None:
+                    e["evidence"] = list(model.as_evidence(e["evidence"]))
     strip(out.get("network"))
     strip(out.get("absent"))
     # and the meta keys that format does not declare, which an installed copy's `validate` would otherwise

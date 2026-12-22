@@ -359,8 +359,21 @@ def strain_identities(exps, skipped) -> dict:
         for strain in exp.get("communityStrains", []):
             name = strain.get("name", "")
             taxon = None if strain.get("NCBId") is None else str(strain["NCBId"])
+            # The first record of a name wins, EXCEPT over a record that carries no taxon id: one name
+            # recorded with an id in one experiment and with NCBId null in another landed on a different
+            # node depending on which experiment the API listed first, and the node id is what merges arcs
+            # across studies and what a reader cites. No name in mGrowthDB does this today (checked over
+            # all 32 studies), so this changes nothing live (found in review, 2026-12-22).
+            # and over a record whose id is LARGER, where two ids are given to one name: preferring an
+            # id over a null left that pair order-dependent, which is the property this rule exists to
+            # remove, so the rule is the smallest id and not the first record. No name in mGrowthDB
+            # carries two ids today, and none carries an id and a null (checked over all 1332
+            # experiments and 128 strain names), so this changes nothing live (found in review,
+            # 2026-12-22).
             if name in identities:
-                continue
+                here = identities[name].get("taxon_id") or ""
+                if taxon is None or (here and (len(here), here) <= (len(taxon), taxon)):
+                    continue       # (length, text) is numeric order for a digit string, and total for any
             if taxon is not None and taxon not in ambiguous:
                 identities[name] = {"id": f"ncbi:{taxon}", "taxon_id": taxon, "species": genus_species(name),
                                     "identity": NCBI, "taxon_id_refused": ""}
@@ -371,6 +384,39 @@ def strain_identities(exps, skipped) -> dict:
                 identities[name] = {"id": genus_species(name), "taxon_id": taxon or "",
                                     "species": genus_species(name), "identity": BY_NAME,
                                     "taxon_id_refused": refused}
+    # A node that stands for SEVERAL strains is named for what they share, not for the first one seen.
+    # mGrowthDB gives taxon 216816 to three strains of SMGDB00000024 (D4, M12 and SC664), so the three are
+    # one node, and it took the name "Bifidobacterium longum M12": every arc of D4 and of SC664 then named
+    # M12, and in the spent-medium report the same line named M12 three times and D4 once, for a run whose
+    # description says D4 grew (14 of that study's arcs; found in review, 2026-12-21). The strains are in
+    # `taxon_id_refused`, the run's own organism in the arc's start note, and its condition names it too.
+    shared = {}
+    for name, info in identities.items():
+        shared.setdefault(info["id"], []).append(name)
+    for names in shared.values():
+        if len(names) <= 1:
+            continue
+        # ONE name per node, not one per strain: `info["species"]` is each strain's own species, so a taxon
+        # id that mGrowthDB gives to two names of different species (411483 is Faecalibacterium prausnitzii
+        # A2-165 and F. duncaniae A2-165) wrote two names on one node and whichever record came first won
+        # — the input-order dependence this is here to remove. Where they disagree the label says both
+        # (found in review, 2026-12-22).
+        #
+        # And the species AS THE RECORDS WRITE IT, not `genus_species`'s lowercased key: that key is for
+        # matching, and capitalizing it turned SMGDB00000025's nine "CD Strain 29x" records into a node
+        # labelled "Cd strain" and a bracketed genus into "[clostridium] innocuum".
+        # keyed on the species with the brackets mGrowthDB writes around a disputed genus removed, as
+        # `spent._genus_species` does: two records of one organism, one "[Clostridium] innocuum I46" and
+        # one "Clostridium innocuum I46" under one taxon id, otherwise named it twice in one label
+        # (found in review, 2026-12-22; mGrowthDB writes the bracketed form in SMGDB00000022 today)
+        written = {}
+        for name in sorted(names):
+            info = identities[name]
+            written.setdefault(info["species"].replace("[", "").replace("]", ""),
+                               " ".join((name or "").split()[:2]))
+        label = " or ".join(written[k] for k in sorted(written))
+        for name in names:
+            identities[name]["name"] = label
     return identities
 
 
@@ -705,7 +751,11 @@ def monoculture_rates(client, exps, wanted=None, rate_method: str = None, window
         if culture_level:
             replicates, skips = culture_trace_replicates(client, exp, name)
         skipped += skips
-        entry = found.setdefault(node["id"], {"name": name, "values": [], "unit": "", "replicates": [],
+        # the node's own name where several strains share it, as the arcs and the matrix label it: the
+        # raw name would print one strain's rate line under that strain while its arcs read as the
+        # species (found in review, 2026-12-22; no such node yields a rate today)
+        entry = found.setdefault(node["id"], {"name": node.get("name") or name,
+                                              "values": [], "unit": "", "replicates": [],
                                               "method": method, "lag_method": rates.LAG_METHOD,
                                               "lags": [], "capacity_by_medium": {},
                                               "capacity_left_out": [], "starts": [], "sources": {}})
@@ -1264,8 +1314,8 @@ def _record(source: str, target: str, c: dict, method: str, quality: list, cauti
     identities = identities or {}
     src, tgt = _identity(identities, source), _identity(identities, target)
     return {
-        "source": src["id"], "source_name": source,
-        "target": tgt["id"], "target_name": target,
+        "source": src["id"], "source_name": src.get("name") or source,
+        "target": tgt["id"], "target_name": tgt.get("name") or target,
         "source_taxon_id": src["taxon_id"], "source_species": src["species"], "source_identity": src["identity"],
         "target_taxon_id": tgt["taxon_id"], "target_species": tgt["species"], "target_identity": tgt["identity"],
         "source_taxon_id_refused": src.get("taxon_id_refused", ""),
@@ -1480,15 +1530,22 @@ def _spent_medium(client, exp, design, controls, method, spike_factor, study_id,
 def spent_designs(exps, method: str, skipped: list) -> list:
     """(experiment, design, controls) for every spent-medium run of a study that can give an arc.
 
-    A run whose donor cannot be placed, that is the recipient in its own supernatant, or that has no
+    A run whose donor cannot be placed, whose donor and recipient are the same species, or that has no
     control is reported here and yields nothing. Karoline put the self runs out of scope on 2026-12-20:
-    they "would measure intra-specific competition (diagonal of the interaction matrix)".
+    they "would measure intra-specific competition (diagonal of the interaction matrix)". The rule is the
+    species and not the one strain record, so it also refuses a run between two strains that are two
+    nodes of this network (15 of SMGDB00000024's 30 self runs are such a pair) -- which is the seventh
+    open question of docs/METHOD_NOTES.md.
     """
     strains = spent.strains_of(exps)
     designs = []
     for exp in exps:
         design, why = spent.read(exp, strains)
-        label = f"{exp.get('name', '') or _exp_id(exp)}"
+        # The id as well as the name: a refusal is a line for whoever will go and fix mGrowthDB, and the
+        # API is addressed by the id, which a derived arc prints but a refusal did not (found in review,
+        # 2026-12-22).
+        eid = _exp_id(exp)
+        label = f"{exp.get('name') or eid}" + (f" ({eid})" if exp.get("name") and eid else "")
         if design is None:
             if why:
                 skipped.append((label, why))
@@ -1498,16 +1555,33 @@ def spent_designs(exps, method: str, skipped: list) -> list:
                                    f"and not on {method}: the curves may be a culture-level proxy"))
             continue
         if design.self_run:
+            # NOT "the diagonal of the interaction matrix": the rule is about the species, and two strains
+            # of one species can be two nodes of this network, 15 runs of SMGDB00000024 among them, whose
+            # comparison would sit off the diagonal. The sentence says what the rule is (found in review,
+            # 2026-12-22).
             skipped.append((f"{design.donor_strain} -> {design.recipient} [{label}]",
-                            f"the donor and the recipient are both {spent.genus_species_of(design)}, so "
-                            "this run measures intraspecific competition, the diagonal of the interaction "
-                            "matrix, and not an arc between two organisms"))
+                            f"the donor and the recipient are both {spent.species_label(design)}, so this "
+                            "run measures competition within one species, which is out of scope for this "
+                            "tool, whether or not the two strains are one node of this network"))
             continue
         controls = spent.plain_controls(design, exps)
         if not controls:
+            # Where the run states no carbon source, that is the reason, and not a missing monoculture:
+            # SMGDB00000022 holds a monoculture in plain mBHI for every one of its ten members, and 56 of
+            # its runs were told there is none "on this carbon source", a search this cannot even make
+            # since neither side names a carbon source (found in review, 2026-12-21)
+            # and it names what `plain_controls` looked for: the compound without its amount, which is
+            # what that search matches on, and the strain record and base medium it also requires, so a
+            # reader who goes to the study looks for the same thing the tool looked for (found in
+            # review, 2026-12-22: the sentence printed "1% lacto-n-tetraose" and named neither)
             skipped.append((f"{design.donor_strain} -> {design.recipient} [{label}]",
-                            f"no monoculture of {design.recipient} in the plain medium on "
-                            f"{design.carbon_source or 'this carbon source'} to compare with"))
+                            f"no monoculture of {design.recipient}, that strain record and not another "
+                            f"of the species, in {design.base_medium} on "
+                            f"{spent.carbon_compound(design.carbon_source)} to compare with"
+                            if design.carbon_source else
+                            "the run does not say what the donor was grown on, and the comparison is "
+                            "against the recipient in the plain medium on that same carbon source, so "
+                            "there is no control to pair it with"))
             continue
         designs.append((exp, design, controls))
     return designs
@@ -1705,7 +1779,14 @@ def _dropout(client, design, method, spike_factor, study_id, study_meta, records
         if (variants or {}).get((frozenset(members), *key), 1) > 1 or \
                 (variants or {}).get((frozenset(members - {removed}), *key), 1) > 1:
             cautions.append(CONDITIONS_UNVERIFIED)
-        notes += start_note(full, dropouts.get(removed, ()), target, "in the full community", f"without {removed}")
+        # "the source", not mGrowthDB's own string for the removed member: the arc line, the page, the
+        # matrix and the rates table all name a node once, and this clause named the record instead, so
+        # an All report said "Bacteroides thetaiotaomicron Cato VIP 5482 -> ..." and then "without
+        # Bacteroides thetaiotaomicron VPI-5482" of one organism, 23 times, where mGrowthDB spells one
+        # taxon two ways across two studies. The arc the note sits under names the source already
+        # (found in review, 2026-12-22).
+        notes += start_note(full, dropouts.get(removed, ()), target, "in the full community",
+                            "without the source")
         cond = ", ".join(e.get("name", "") for e in drops[removed])
         experiments = [_exp_id(e) for e in [*full_exps, *drops[removed]]]
         records.append(_record(removed, target, arc, method, quality, cautions, notes, cond, arc["evidence"],
@@ -2027,10 +2108,32 @@ def _merged(arcs: list) -> dict:
             "collection_time": ("; ".join(sorted({a.get("collection_time") for a in arcs}))
                                 if all(a.get("collection_time") for a in arcs) else None),
             **_merged_partner(arcs),
-            "method": f"{arcs[0].get('method', '')}; merged: the median of {len(arcs)} arcs",
+            # not `arcs[0]`'s: the method sentence says which comparison made the number, and an arc
+            # resting on a supernatant and a co-culture took whichever came first, so in one input order
+            # an arc whose own evidence says `spent_medium` carried "mean log2(auc in co-culture) minus
+            # mean log2(auc in monoculture)", the sentence this release took out (found in review,
+            # 2026-12-21). Where the members disagree the merged arc names each of them.
+            # ... over the members that HAVE a ratio: an obligate or abolished member counts toward the
+            # arc without entering the median, as `_merged` says, and this sentence counted all of them,
+            # so 3 of the 12 live merged arcs claimed a median over more arcs than there are numbers --
+            # contradicted by `strength_range` in the same record, which is numeric-only (found in review,
+            # 2026-12-22)
+            "method": (f"{_merged_method(arcs)}; merged: the median of {len(numeric)} arc(s)"
+                       + (f" of the {len(arcs)}, the rest obligate or abolished and carrying no ratio"
+                          if len(numeric) < len(arcs) else "")),
             "merged_arcs": len(arcs),
             "strength_range": [min(numeric), max(numeric)] if numeric else [],
             "studies": studies, "study_id": studies[0]["id"]}
+
+
+def _merged_method(arcs: list) -> str:
+    """The method sentence of a merged arc: the members' own, in order, without repeats."""
+    seen = []
+    for a in arcs:
+        method = a.get("method", "")
+        if method and method not in seen:
+            seen.append(method)
+    return " and ".join(seen)
 
 
 def _merged_partner(arcs: list) -> dict:
@@ -2168,7 +2271,8 @@ def merge_genus(edges: list, merge: bool = False, level: str = "species", curren
 # so it carries what the comparison cannot do as well as what it does. It named neither limit while this
 # form was the alternative; it is the default again since 2026-10-10, so the omission now reaches every
 # reader rather than one who chose it (found reviewing #199).
-PROVISIONAL = ("Each interaction compares a species' growth with and without its partner across replicates "
+PROVISIONAL = ("Each interaction compares a species' growth in the set that holds its partner, or what "
+               "that partner left behind, against the set without it, across replicates "
                "(mean log2 difference). An interaction is reported when |mean| is at least k standard "
                "deviations (the absence threshold, default 1: the mean plus or minus its standard deviation "
                "stays on one side of zero). Welch's t-test, corrected for multiple testing, is shown "
@@ -2255,9 +2359,22 @@ def _no_growth_meta(deriver, alpha, factor, edges) -> dict:
                         "no comparison was censored by one and no count here would be a measurement; a "
                         "censored arc under this derivation comes from the fit and says so in its "
                         "bound_rule")}
-    return {**rule_meta(alpha, factor),
-            "obligate": sum(1 for e in edges if e.get("outcome") == OBLIGATE),
-            "abolished": sum(1 for e in edges if e.get("outcome") == ABOLISHED)}
+    said = rule_meta(alpha, factor)
+    censored = {"obligate": sum(1 for e in edges if e.get("outcome") == OBLIGATE),
+                "abolished": sum(1 for e in edges if e.get("outcome") == ABOLISHED)}
+    if not said.get("applied"):
+        # ... and the same holds when the rule is switched OFF by an alpha of 0, which is the documented
+        # way to switch it off: the block said `"applied": false` and credited the rule with 3 obligate
+        # and 8 abolished arcs in the same object, every one of them censored by a non-positive metric
+        # instead. On SMGDB00000024 that run leaves every arc field byte-identical to the default one and
+        # still reported 10 (found in review, 2026-12-22). The counts are kept under a name that says
+        # where they came from, since they are real arcs a reader will meet.
+        return {**said,
+                "why": ("the no-growth rule was switched off (alpha 0), so no comparison was censored by "
+                        "it and no count here would be a measurement of it; a censored arc under this "
+                        "run was censored by a non-positive metric and says so in its bound_rule"),
+                "censored_without_the_rule": censored}
+    return {**said, **censored}
 
 
 def against_other_removals(records) -> None:

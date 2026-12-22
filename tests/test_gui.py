@@ -526,7 +526,11 @@ def test_an_empty_result_names_the_step_that_found_nothing():
     assert ">Report</summary>" in unknown and "#empty" in unknown                     # but the why is there
     r = _query()
     r["studies"], r["network"].edges = [], []
-    assert "no study grows them" in render_result("tok", r)
+    # "no study grows them" was a negative the tool's own All run disproved, mGrowthDB's strain search
+    # naming SMGDB00000024 for not one of its ten taxa (found in review, 2026-12-22)
+    said = render_result("tok", r)
+    assert "no study it lists for them grows them" in said
+    assert "All, over every study, may still hold arcs for them" in said
 
 
 def test_an_excluded_study_is_never_searched():
@@ -896,7 +900,7 @@ def test_a_result_the_filter_emptied_says_so_rather_than_blaming_the_threshold()
     page = render_result("tok", {**result, "network": absent_only})
     assert "<h2>No interactions pass the q-value filter</h2>" in page
     empty = render_result("tok", {**result, "network": InteractionNetwork.from_dict({**doc, "edges": []})})
-    assert "The q-value filter left out all 3 interaction(s)" in empty
+    assert "The q-value filter left out the 3 interaction(s)" in empty
 
 
 def test_an_empty_result_says_what_the_second_box_left_out():
@@ -1467,3 +1471,128 @@ def test_an_untouched_form_leaves_the_no_growth_rule_at_its_default():
     # a value other than the default is kept
     changed = parse_settings({"no_growth_alpha": ["0.01"], "no_growth_factor": ["2"]})
     assert changed["no_growth_alpha"] == 0.01 and changed["no_growth_factor"] == 2.0
+
+
+def test_the_table_says_which_replicate_count_is_which_set():
+    """The header carried "with / without", which is a co-culture's design and false of a supernatant.
+
+    Naming the pair "the two sets" instead left the page with an ordered pair and nothing anywhere saying
+    which number is which, while the report names them per design (found in review, 2026-12-22). What
+    replaced it, "with the source / without", then asserted of all 120 spent-medium rows under it what
+    each row denies (found in review the same day), so the header points at the row and claims nothing.
+    """
+    from grownet.gui import HEADER, _arc_rows
+    from grownet.model import Edge, InteractionNetwork, Node
+    net = InteractionNetwork()
+    for node in ("a", "b"):
+        net.add_node(Node(node, name=node.upper()))
+
+    def row(**kw):
+        return _arc_rows(net, [Edge("a", "b", "inhibition", strength=-1.0, n_with=1, n_without=3, **kw)])
+
+    assert "the two sets (each row names them)" in HEADER
+    assert "with the source / without" not in HEADER, "false of every spent-medium row under it"
+    assert "1 in the spent medium / 3 in the plain medium" in row(evidence=("spent_medium",))
+    assert "1 with the source / 3 without it" in row(evidence=("biculture",))
+    assert "1 with the source / 3 without it" in row(evidence=("dropout",))
+    mixed = row(evidence=("biculture", "spent_medium"), merged_arcs=2)
+    assert "1 with or in the spent medium / 3 without or in the plain medium" in mixed
+    # A count that was never computed reads as missing, not as zero and not as a blank cell, which is
+    # how every other column of the row does it: 10 of SMGDB00000024's 89 merged rows read " in the
+    # spent medium /  in the plain medium" (found in review, 2026-12-22)
+    from grownet.gui import MISSING
+    none = _arc_rows(net, [Edge("a", "b", "inhibition", strength=-1.0, evidence=("biculture",))])
+    assert none.count("with the source") == 1
+    assert none.count(MISSING) == 4, "the two counts too, where a blank read as an oversight"
+    assert "<td> with the source" not in none, "no blank where a number belongs"
+
+
+def test_a_spent_medium_arc_carries_its_own_pill_in_the_table():
+    """The row says which design made the number, as the report's line does: without it the page's two
+    replicate counts and its strength read as a co-culture's (found in review, 2026-12-22)."""
+    from grownet.gui import _arc_rows
+    from grownet.model import Edge, InteractionNetwork, Node
+    net = InteractionNetwork()
+    for node in ("a", "b"):
+        net.add_node(Node(node, name=node.upper()))
+    spent = _arc_rows(net, [Edge("a", "b", "inhibition", strength=-1.0, evidence=("spent_medium",))])
+    assert "spent medium: the source was not in the vessel" in spent
+    mixed = _arc_rows(net, [Edge("a", "b", "inhibition", strength=-1.0,
+                                 evidence=("biculture", "spent_medium"), merged_arcs=2)])
+    assert "spent medium: the source was not in the vessel" in mixed
+    plain = _arc_rows(net, [Edge("a", "b", "inhibition", strength=-1.0, evidence=("biculture",))])
+    assert "not in the vessel" not in plain
+
+
+def test_the_all_heading_says_when_the_technique_setting_narrowed_the_run():
+    """The page's heading is "All of mGrowthDB" only when nothing narrowed the run, and Technique does
+    narrow it: `--technique plates` keeps curves measured by plates and drops every replicate with none,
+    taking the live All network from 42 organisms and 356 arcs to 4 and 15, under a heading claiming the
+    whole database (found in review, 2026-12-22). The second box and Exclude these studies were already
+    named there; this is the third control with the same effect."""
+    from grownet.gui import _result_section
+    from grownet.model import InteractionNetwork
+    result = {"network": InteractionNetwork(), "all": True, "studies": ["S1", "S2"], "resolved": [],
+              "unresolved": [], "skipped": [], "errors": [], "edges": [],
+              "settings": {"technique": "plates"}}
+    page = _result_section("t", result)
+    assert "All, narrowed by Technique" in page and "All of mGrowthDB" not in page
+    assert "every study measured by plates, with every partner" in page
+    # with two controls both are named, in the page's own order
+    both = _result_section("t", dict(result, settings={"technique": "plates", "conditions": "mucin"}))
+    assert "All, narrowed by the second box and Technique" in both
+    assert "measured by plates and matching mucin" in both
+    # and with none the plain heading stands, or this test would pass on a page that never says it
+    assert "All of mGrowthDB" in _result_section("t", dict(result, settings={}))
+
+
+def test_the_page_names_the_arcs_a_sign_conflict_kept_out_of_a_cell():
+    """The sentence beside the download explained the whole gap between arcs and cells as arcs of one pair
+    merging by their median. Of the live 17-arc gap, 3 merged and 14 are in sign-conflict pairs, which the
+    grid refuses to merge and leaves at 0 -- the opposite of the reason given (found in review,
+    2026-12-22)."""
+    from grownet.mgrowthdb import records_to_network
+
+    net = records_to_network([
+        {"source": "a", "target": "b", "source_name": "Aaa aaa", "target_name": "Bbb bbb",
+         "effect": "inhibition", "strength": -1.0, "weight": 1.0, "status": "present",
+         "outcome": "quantified", "metric": "auc", "evidence": ["biculture"], "study_id": "S1"},
+        {"source": "a", "target": "b", "source_name": "Aaa aaa", "target_name": "Bbb bbb",
+         "effect": "facilitation", "strength": 2.0, "weight": 2.0, "status": "present",
+         "outcome": "quantified", "metric": "auc", "evidence": ["biculture"], "study_id": "S2"}])
+    page = render_result("tok", {"network": net, "entries": [], "settings": {}, "resolved": [],
+                                 "studies": [], "skipped": [], "errors": [], "unresolved": [],
+                                 "taxon_ids": {}, "suggestions": {}, "reasons": {}, "hidden": {},
+                                 "absence": {}})
+    assert "2 arc(s) are in 1 pair(s) whose arcs disagree in sign, so they were not merged and the cell "\
+           "holds 0" in " ".join(page.split())
+
+
+def test_the_min_studies_hint_depends_on_whether_anything_is_merged():
+    """It was a fixed string: with Merge arcs already on it asserted "with nothing merged every arc counts
+    as 1" and prescribed ticking Merge arcs, a remedy the reader had applied, two clauses after the
+    correct lead sentence said the opposite (found in review, 2026-12-22)."""
+    off = gui._settings_to_try({**gui.DEFAULTS, "min_studies": 40})
+    assert "tick Merge arcs" in off and "with nothing merged" in off
+    on = gui._settings_to_try({**gui.DEFAULTS, "min_studies": 40, "merge_arcs": True})
+    assert "tick Merge arcs" not in on and "with nothing merged" not in on
+    assert "no merged arc rests on that many studies" in on, on
+    # and the command line says the same thing without a checkbox in it
+    said = gui._settings_to_try({**gui.DEFAULTS, "min_studies": 40}, command_line=True)
+    assert "add --merge-arcs" in said and "<strong>" not in said
+
+
+def test_the_page_refuses_a_no_growth_alpha_above_one_as_the_command_line_does():
+    """An alpha is a significance level, so at most 1, which the command line refuses by name. The page
+    took 5, ran the t-test at it (354 arcs against 356, 67 censored against 76) and recorded 5.0 as the
+    level it ran at, while `max_adjusted_p` three lines below is bounded in exactly that way -- the defect
+    of #250, fixed on one route and live on the other (found in review, 2026-12-22)."""
+    def alpha(entered):
+        return gui.parse_settings({"entries": ["x"], "no_growth_alpha": [entered]})["no_growth_alpha"]
+
+    unchanged = gui.parse_settings({"entries": ["x"]})["no_growth_alpha"]
+    assert alpha("5") == unchanged, "an alpha above 1 falls back to the rule's own level"
+    assert alpha("0.01") == 0.01
+    assert alpha("1") == 1.0
+    # 0 switches the rule off, which is the documented way, and is not above 1
+    assert alpha("0") in (0.0, unchanged)

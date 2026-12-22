@@ -614,7 +614,20 @@ def records_to_network(records: Iterable[dict], meta: dict | None = None) -> Int
     for r in records:
         for side in ("source", "target"):
             nid = r[side]
-            if nid not in net.nodes:
+            if nid in net.nodes:
+                # One node id, two spellings: mGrowthDB writes "Bacteroides thetaiotaomicron Cato VIP
+                # 5482" in one study and "... VPI-5482" in another, under one taxon id, and the FIRST
+                # record seen took the node's name, so which spelling a reader of the All network meets
+                # depended on the order the studies came back in (found in review, 2026-12-22, the same
+                # order dependence `strain_identities` was fixed for the day before). The spellings are
+                # sorted and the first is kept, so the label is the same whatever the order; today that
+                # leaves every published label where it was.
+                said = r.get(f"{side}_name", "") or ""
+                have = net.nodes[nid].name or ""
+                if said and have and said < have:          # Node is frozen: replace it, keeping the rest
+                    import dataclasses
+                    net.nodes[nid] = dataclasses.replace(net.nodes[nid], name=said)
+            else:
                 net.add_node(Node(id=nid, name=r.get(f"{side}_name", ""), taxon_id=r.get(f"{side}_taxon_id", ""),
                                   species=r.get(f"{side}_species", ""), identity=r.get(f"{side}_identity", ""),
                                   taxon_id_refused=r.get(f"{side}_taxon_id_refused", "") or "",

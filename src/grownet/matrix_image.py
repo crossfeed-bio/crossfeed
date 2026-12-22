@@ -47,6 +47,8 @@ KINDS = {
     "na": "NA: one side did not grow, so there is no ratio",
     "conflict": "arcs disagree in sign, so not merged (0 in the file)",
     "unfitted": "arcs exist, but no coefficient was fitted (the hover says why)",
+    "no_cell": "every arc this matrix would take rests on a cell-free supernatant, so the pair has no "
+               "cell here (0 in the file)",
     "nonfinite": "not a finite number (the hover gives it)",
     "empty": "no arc in this search",
     "diagonal": "the diagonal, not part of this matrix (0 in the file)",
@@ -66,6 +68,30 @@ def _mix(color: str, share: float) -> str:
     a = [int(NEUTRAL[k:k + 2], 16) for k in (1, 3, 5)]
     b = [int(color[k:k + 2], 16) for k in (1, 3, 5)]
     return "#" + "".join(f"{round(x + (y - x) * share):02X}" for x, y in zip(a, b, strict=True))
+
+
+def _contrast(one: str, other: str) -> float:
+    """The WCAG 2.1 contrast ratio of two #RRGGBB colors, 1 to 21."""
+    def luminance(color):
+        parts = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        parts = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in parts]
+        return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+    light, dark = sorted((luminance(one), luminance(other)), reverse=True)
+    return (light + 0.05) / (dark + 0.05)
+
+
+def readable_ink(fill: str, inks=("#FFFFFF", brand.INK)) -> str:
+    """Whichever ink reads best on `fill`, measured rather than guessed.
+
+    The glyph is the one mark that carries a cell's sign without color, and it was turned white at half
+    the scale, where white is far from its best: the switch took the minus sign from 6.04:1 to 2.75:1,
+    below the 3:1 of WCAG 1.4.11 that the picture claims, on 4 cells of the live All matrix. Ink beats
+    white up to 81 per cent of the inhibition ramp, which the minus sign is drawn on, and 86 per cent of
+    the facilitation ramp; measured ink or white, the worst case on either ramp is 4.08:1 (re-measured in
+    review, 2026-12-22, correcting the figures this docstring first carried: the switch is at 50 per cent,
+    not 30, white at the switch 2.75:1, not 2.77, and the crossover 81 per cent on this ramp, not 87).
+    """
+    return max(inks, key=lambda ink: _contrast(fill, ink))
 
 
 def color_of(value: float, scale: float) -> str:
@@ -95,7 +121,10 @@ def _label_svg(name: str) -> str:
     rest = name[found.end():]
     rank = _RANK.match(rest)
     if rank:
-        out += _esc(rank.group(1)) + italic(rank.group(2))
+        # the space goes OUTSIDE the italic run: inside it, a renderer that collapses leading whitespace
+        # in a tspan (librsvg, which draws the PNG beside the SVG) wrote "subsp.infantis" (found in
+        # review, 2026-12-22)
+        out += _esc(rank.group(1)) + " " + italic(rank.group(2).lstrip())
         rest = rest[rank.end():]
     return out + _esc(rest)
 
@@ -156,11 +185,36 @@ def _how(edges) -> str:
     return base + (f", {len(merged)} of them merged arcs" if merged else "")
 
 
-def _absent_lines(edges, net: InteractionNetwork) -> list:
-    """The arcs of a pair judged absent beside a value or a conflict: not in the number, named with theirs."""
+def _absent_lines(edges, net: InteractionNetwork, value: bool = True) -> list:
+    """The arcs of a pair judged absent beside a value or a conflict: not in the number, named with theirs.
+
+    `value=False` where the cell holds NO number: "not in the value" described a value that is not there,
+    on the very cells this says nothing was measured about (found in review, 2026-12-22). What replaced
+    it, "compared in the vessel", was false of 26 of the 27 such arcs in the live picture -- they rest on
+    a supernatant themselves, in the study where nothing was ever in a vessel -- so a hover said the
+    organism was never in the vessel and that the pair was compared in it, three lines apart (found in
+    the next round of the same review). Where each was compared is read from the arcs.
+    """
+    from . import matrix
+
     if not edges:
         return []
-    return [f"Also {_arcs(len(edges))} judged absent, not in the value", *provenance(edges, net)]
+    if value:
+        return [f"Also {_arcs(len(edges))} judged absent, not in the value", *provenance(edges, net)]
+    on_medium = [e for e in edges if matrix.SPENT_MEDIUM in e.evidence]
+    in_vessel = [e for e in edges if matrix.SPENT_MEDIUM not in e.evidence]
+    said = [f"{_arcs(len(group))} {where}"
+            for group, where in ((on_medium, "resting on a supernatant too"),
+                                 (in_vessel, "compared in the vessel")) if group]
+    return [f"Also {' and '.join(said)}, judged no interaction", *provenance(edges, net)]
+
+
+def _beside_lines(edges, net: InteractionNetwork) -> list:
+    """The supernatant arcs of a pair that HAS a cell: named apart from the number they are not in."""
+    if not edges:
+        return []
+    return [f"Also {_arcs(len(edges))} resting on a cell-free supernatant, which this matrix has no cell "
+            "for and the number does not include", *provenance(edges, net)]
 
 
 def _bound_line(bound) -> str:
@@ -203,16 +257,27 @@ def adjacency_cells(net: InteractionNetwork, absent: InteractionNetwork | None =
                 grid[(i, j)] = {"kind": "diagonal", "value": None, "hover": "\n".join(lines)}
                 continue
             present = [e for e in arcs.get(pair, []) if e.status != "absent"]
+            # The arcs this matrix TAKES: `matrix.cells` leaves a supernatant arc out, so one must not be
+            # counted in a cell's number or listed as its provenance. A value cell of a pair with both
+            # said "the median of 3 arcs" over a number made from 2, and named the third underneath as a
+            # source of it (found in review, 2026-12-22).
+            in_vessel = [e for e in present if matrix.SPENT_MEDIUM not in e.evidence]
+            beside = [e for e in present if matrix.SPENT_MEDIUM in e.evidence]
+            no_cell = beside if len(beside) == len(present) and present else []
             judged_absent = [e for e in arcs.get(pair, []) if e.status == "absent"]
-            quantified = [e for e in present if e.strength is not None]
-            censored = [e for e in present if matrix._censored(e)]
+            quantified = [e for e in in_vessel if e.strength is not None]
+            censored = [e for e in in_vessel if matrix._censored(e)]
             if pair in conflicts:
                 lines = [head, f"Not merged: the {_arcs(len(present))} of this pair disagree in sign, so the "
                                "file holds 0", *provenance(present, net), *_absent_lines(judged_absent, net)]
                 grid[(i, j)] = {"kind": "conflict", "value": 0.0, "hover": "\n".join(lines)}
             elif pair in values and values[pair] is None:
                 lines = [head, f"NA: one side did not grow, so no ratio exists ({_arcs(len(censored))})",
-                         _bound_line(bounds.get((names[i], names[j]))), *provenance(censored, net)]
+                         _bound_line(bounds.get((names[i], names[j]))), *provenance(censored, net),
+                         *_beside_lines(beside, net),
+                         # the one kind that never named them, while the report prints them (found in
+                         # review, 2026-12-22; no live pair has this shape today)
+                         *_absent_lines(judged_absent, net, value=False)]
                 grid[(i, j)] = {"kind": "na", "value": None, "hover": "\n".join(lines)}
             elif pair in values:
                 value = values[pair]
@@ -223,8 +288,67 @@ def adjacency_cells(net: InteractionNetwork, absent: InteractionNetwork | None =
                     # of the median (register item 14), so they are named apart from the number
                     lines += [f"Also {_arcs(len(censored))} where one side did not grow, same direction, not "
                               "in the value", *provenance(censored, net)]
+                lines += _beside_lines(beside, net)
                 lines += _absent_lines(judged_absent, net)
                 grid[(i, j)] = {"kind": kind, "value": value, "hover": "\n".join(lines)}
+            elif no_cell:
+                # A pair every one of whose arcs rests on a cell-free supernatant has no cell in this
+                # matrix, since a cell multiplies the actor's abundance and the actor was never in the
+                # vessel: `matrix.cells` leaves those arcs out. This branch did not exist, so all 26 such
+                # pairs of SMGDB00000024 were drawn as "No arc in this search" or as "judged no
+                # interaction", over 120 arcs, 10 of them obligate or abolished -- the strongest result
+                # this design can give, shown as the weakest (found in review, 2026-12-22). The CSV's
+                # sidecar says it in words; the image and the page's hover said the opposite.
+                # the hover said only that the arcs exist. It now says what they are: an obligate or
+                # abolished arc is the strongest result this design gives, a merged arc rests on a
+                # comparison in the vessel too, and arcs of one pair can disagree in sign (16 of the 26
+                # live pairs do), which is why no median of them is written anywhere (found in review,
+                # 2026-12-22). "1 arc ... rest on" was the grammar of the sentence it replaces
+                strong = [e for e in no_cell if matrix._censored(e)]
+                # `merged_arcs` says the arc IS a merge, not that the merge reached into the vessel:
+                # the sentence fired on all 10 merged arcs of the live --merge-arcs run, every one of
+                # them a merge of supernatant comparisons only, and disagreed with the sidecar beside it,
+                # which asks the right question (found in review, 2026-12-22)
+                merged = [e for e in no_cell if getattr(e, "merged_arcs", None) and len(e.evidence) > 1]
+                sizes = sorted(e.strength for e in no_cell if e.strength is not None)
+                # an obligate or abolished arc HAS a direction, and `matrix.cells` counts it in exactly
+                # this check: leaving it out made three live pairs read as agreeing, one of them a single
+                # +1.98 beside two abolished arcs, which is the strongest result this design gives
+                # pulling the other way (found in review, 2026-12-22)
+                censored_here = [e for e in no_cell if matrix._censored(e)]
+                ways = {1 if e.outcome == "obligate" else -1 for e in censored_here} \
+                    | {1 if v > 0 else -1 for v in sizes if v}
+                disagree = len(ways) > 1
+                says = [f"{_arcs(len(no_cell))} of this pair "
+                        + ("rests" if len(no_cell) == 1 else "rest")
+                        + " on a cell-free supernatant and "
+                        + ("has" if len(no_cell) == 1 else "have")
+                        + " no cell in this matrix: the organism whose supernatant it is was never in the "
+                          "vessel, and a cell multiplies the actor's abundance"]
+                if sizes:
+                    # ... and where the disagreement comes from the CENSORED arcs, the numbers listed
+                    # are not what disagrees: one live pair read "log2 strength +1.98, which disagree in
+                    # sign", a plural claim over a single number with nothing saying what it disagrees
+                    # with. The detection was fixed in the round before and the sentence was not (found
+                    # in review, 2026-12-22).
+                    says.append("log2 strength " + ", ".join(f"{v:+.3g}" for v in sizes)
+                                + ((", which disagree in sign, so no one number stands for the pair"
+                                    if len(sizes) > 1 and sizes[0] < 0 < sizes[-1] else
+                                    f"; with the {_arcs(len(censored_here))} of this pair that are "
+                                    "obligate or abolished the directions disagree, so no one number "
+                                    "stands for it")
+                                   if disagree else ""))
+                elif disagree:
+                    says.append("the arcs of this pair disagree in sign, so no one number stands for it")
+                if strong:
+                    says.append(f"{_arcs(len(strong))} of them obligate or abolished: the recipient did "
+                                "not grow in the supernatant at all, or only in it")
+                if merged:
+                    says.append(f"{_arcs(len(merged))} of them merged with a comparison in the vessel, so "
+                                "the arc's own number is a median of both")
+                lines = [head, *says, *provenance(no_cell, net),
+                         *_absent_lines(judged_absent, net, value=False)]
+                grid[(i, j)] = {"kind": "no_cell", "value": None, "hover": "\n".join(lines)}
             elif judged_absent:
                 lines = [head, f"0: compared, and judged no interaction ({_arcs(len(judged_absent))}, absent)",
                          *provenance(judged_absent, net)]
@@ -311,6 +435,20 @@ def glv_cells(net: InteractionNetwork, rates: dict, block: dict, got: dict,
                 lines = [head, f"Not merged: the {_arcs(len(pair_arcs))} of this pair disagree in sign, so the "
                                "file holds 0", *provenance(pair_arcs, net)]
                 grid[(i, j)] = {"kind": "conflict", "value": 0.0, "hover": "\n".join(lines)}
+            elif pair_arcs and all(matrix.SPENT_MEDIUM in e.evidence for e in pair_arcs):
+                # Same reason as in the adjacency matrix, and it is not "no abundance was measured": the
+                # actor was never in the vessel, so there is no abundance of it to fit a coefficient
+                # against and none could be measured. This branch did not exist, and a supernatant pair
+                # was given whichever reason the package recorded for a pair it could not fit (found in
+                # review, 2026-12-22).
+                lines = [head, f"{_arcs(len(pair_arcs))} of this pair "
+                               + ("rests" if len(pair_arcs) == 1 else "rest")
+                               + " on a cell-free supernatant and "
+                               + ("has" if len(pair_arcs) == 1 else "have")
+                               + " no coefficient here: the organism whose supernatant it is was never in "
+                                 "the vessel, so it has no abundance to fit against",
+                         *provenance(pair_arcs, net)]
+                grid[(i, j)] = {"kind": "no_cell", "value": None, "hover": "\n".join(lines)}
             elif pair_arcs:
                 why = why_not.get(label_pair) or left_out.get(label_pair) or "no arc of this pair gave a number"
                 lines = [head, f"No coefficient: {why}", *provenance(pair_arcs, net)]
@@ -378,6 +516,11 @@ def svg(names: list, grid: dict, title: str, subtitle: str, value_name: str, slu
            f'<pattern id="{slug}-unfitted" width="6" height="6" patternUnits="userSpaceOnUse">'
            f'<rect width="6" height="6" fill="#FFFFFF"/><circle cx="3" cy="3" r="1.1" fill="{brand.MUTED}"/>'
            "</pattern>"
+           # a look of its own, as every kind has: two small circles, so a pair whose arcs have no cell
+           # here is not read as a pair with no arc at all (found in review, 2026-12-22)
+           f'<pattern id="{slug}-no-cell" width="6" height="6" patternUnits="userSpaceOnUse">'
+           f'<rect width="6" height="6" fill="#FFFFFF"/><circle cx="2" cy="2" r="0.9" fill="{brand.MUTED}"/>'
+           f'<circle cx="4.5" cy="4.5" r="0.9" fill="{brand.MUTED}"/></pattern>'
            f'<linearGradient id="{slug}-scale" x1="0" x2="1" y1="0" y2="0">'
            + "".join(f'<stop offset="{o}" stop-color="{c}"/>' for o, c in stops) +
            "</linearGradient></defs>",
@@ -398,17 +541,22 @@ def svg(names: list, grid: dict, title: str, subtitle: str, value_name: str, slu
         out.append(f'<text x="{left - 8:.1f}" y="{y:.1f}" font-size="{FONT}" text-anchor="end" '
                    f'fill="{brand.INK}">{_label_svg(name)}</text>')
     fills = {"zero": NEUTRAL, "na": f"url(#{slug}-na)", "conflict": f"url(#{slug}-conflict)",
-             "unfitted": f"url(#{slug}-unfitted)", "nonfinite": brand.PANEL, "empty": EMPTY,
-             "diagonal": brand.LINE}
+             "unfitted": f"url(#{slug}-unfitted)", "no_cell": f"url(#{slug}-no-cell)",
+             "nonfinite": brand.PANEL, "empty": EMPTY, "diagonal": brand.LINE}
     glyphs = {"zero": "0", "nonfinite": "?"}
 
-    def mark(kind, value, x, y, side, share=0.0):
-        """The glyph a cell or a legend swatch carries beside its color: 0, ?, or a minus sign, white on a
-        dark fill and ink on a light one."""
+    def mark(kind, value, x, y, side, fill=""):
+        """The glyph a cell or a legend swatch carries beside its color: 0, ?, or a minus sign.
+
+        A VALUE cell's minus sign takes whichever ink measures best on that cell's fill; the 0 and ? of
+        a legend swatch are drawn in the muted ink, whose contrast is not measured, and this docstring
+        claimed the measurement for both (found in review, 2026-12-22).
+        """
         glyph = glyphs.get(kind) or ("-" if kind == "value" and value is not None and value < 0 else "")
         if not glyph:
             return ""
-        ink = "#FFFFFF" if share > 0.6 else (brand.MUTED if kind in glyphs else brand.INK)
+        ink = (brand.MUTED if kind in glyphs
+               else readable_ink(fill) if fill.startswith("#") else brand.INK)
         return (f'<text class="mark" x="{x + side / 2:.1f}" y="{y + side * 0.68:.1f}" text-anchor="middle" '
                 f'font-size="{side * 0.55:.1f}" font-weight="600" fill="{ink}">{glyph}</text>')
     tips = []
@@ -417,13 +565,11 @@ def svg(names: list, grid: dict, title: str, subtitle: str, value_name: str, slu
                 else fills.get(cell["kind"], EMPTY))
         x, y = left + j * size, top + i * size
         value = cell["value"]
-        share = (FLOOR + (1 - FLOOR) * min(abs(value) / scale, 1.0)
-                 if cell["kind"] == "value" and value and scale and math.isfinite(value) else 0.0)
         out.append(f'<g class="cell" id="{slug}-c{i}-{j}" tabindex="0"><title>{_esc(cell["hover"])}</title>'
                    f'<rect x="{x + GAP / 2:.1f}" y="{y + GAP / 2:.1f}" '
                    f'width="{size - GAP:.1f}" height="{size - GAP:.1f}" '
                    f'rx="2" fill="{fill}" stroke="{brand.LINE}" stroke-width="0.6"/>'
-                   + mark(cell["kind"], value, x, y, size, share) + "</g>")
+                   + mark(cell["kind"], value, x, y, size, fill) + "</g>")
         # the box against the cell and never over it, opening toward the middle of the matrix: right of a
         # cell in the left half, left of one in the right half, level with its top in the upper half and
         # with its bottom in the lower half; where neither side has room, below the row or above it. Flush
@@ -452,16 +598,26 @@ def svg(names: list, grid: dict, title: str, subtitle: str, value_name: str, slu
                "rows: the affected organism; columns: the actor</text>")
     # the legend: the scale with its two ends, then each kind of cell that occurs here
     bar = 220
-    number = (lambda v: f"{v:+.3g}") if scale else (lambda v: "0")
-    out += [f'<text x="12" y="{ly:.1f}" font-size="12" font-weight="600" fill="{brand.INK}">{_esc(value_name)}'
-            "; a negative value is also marked with a minus sign</text>",
-            f'<rect x="12" y="{ly + 8:.1f}" width="{bar}" height="12" rx="2" fill="url(#{slug}-scale)" '
-            f'stroke="{brand.LINE}" stroke-width="0.6"/>',
-            f'<text x="12" y="{ly + 34:.1f}" font-size="11" fill="{brand.INK}">{number(-scale)} negative</text>',
-            f'<text x="{12 + bar / 2:.1f}" y="{ly + 34:.1f}" font-size="11" text-anchor="middle" '
-            f'fill="{brand.INK}">0</text>',
-            f'<text x="{12 + bar:.1f}" y="{ly + 34:.1f}" font-size="11" text-anchor="end" '
-            f'fill="{brand.INK}">positive {number(scale)}</text>']
+    # the heading promises a convention for values, which a matrix with none should not advertise beside
+    # a line saying it holds no value at all (found in review, 2026-12-22)
+    out.append(f'<text x="12" y="{ly:.1f}" font-size="12" font-weight="600" fill="{brand.INK}">'
+               + (f'{_esc(value_name)}; a negative value is also marked with a minus sign'
+                  if scale else "what each cell of this matrix is")
+               + "</text>")
+    if scale:
+        out += [f'<rect x="12" y="{ly + 8:.1f}" width="{bar}" height="12" rx="2" fill="url(#{slug}-scale)" '
+                f'stroke="{brand.LINE}" stroke-width="0.6"/>',
+                f'<text x="12" y="{ly + 34:.1f}" font-size="11" fill="{brand.INK}">{-scale:+.3g} '
+                "negative</text>",
+                f'<text x="{12 + bar / 2:.1f}" y="{ly + 34:.1f}" font-size="11" text-anchor="middle" '
+                f'fill="{brand.INK}">0</text>',
+                f'<text x="{12 + bar:.1f}" y="{ly + 34:.1f}" font-size="11" text-anchor="end" '
+                f'fill="{brand.INK}">positive {scale:+.3g}</text>']
+    else:
+        # a bar labelled "0 negative / 0 / positive 0" was drawn under a matrix no cell of which holds a
+        # number, which is every spent-media matrix (found in review, 2026-12-22)
+        out.append(f'<text x="12" y="{ly + 20:.1f}" font-size="11" fill="{brand.INK}">no cell of this '
+                   "matrix holds a value, so there is no scale</text>")
     for k, kind in enumerate(kinds):
         y = ly + 50 + 20 * k
         out.append(f'<rect x="12" y="{y:.1f}" width="14" height="14" rx="2" fill="{fills[kind]}" '
@@ -475,9 +631,16 @@ def svg(names: list, grid: dict, title: str, subtitle: str, value_name: str, slu
 
 def adjacency_svg(net: InteractionNetwork, absent: InteractionNetwork | None = None) -> str:
     names, grid = adjacency_cells(net, absent)
+    # the caption says what the grid cannot carry, as the CSV's sidecar does: a reader who sees 26 pairs
+    # of a 120-arc study drawn as no-cell needs the reason beside the picture (found in review, 2026-12-22)
+    from .matrix import spent_medium_arcs
+    left_out = spent_medium_arcs(net)
+    note = (f" {left_out} arc(s) of this network rest on a cell-free supernatant and have no cell here, "
+            "since a cell multiplies the actor's abundance and that organism was never in the vessel."
+            if left_out else "")
     return svg(names, grid, "Adjacency matrix",
                "Each cell is the log2 effect of the column organism on the row organism; hover a cell for "
-               "the studies and experiments behind it.", "log2 strength", slug="adj")
+               "the studies and experiments behind it." + note, "log2 strength", slug="adj")
 
 
 def glv_svgs(net: InteractionNetwork, rates: dict, absent: InteractionNetwork | None = None) -> list:

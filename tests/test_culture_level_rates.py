@@ -279,7 +279,13 @@ def test_the_technique_setting_chooses_among_the_culture_level_counts_and_never_
                                                                     ("r3", "culture-level fc")]
     with only_technique("od"):
         reps, skipped = culture_trace_replicates(client, _exp(["r1", "r3"]), STRAIN)
-    assert reps == [] and all(why.endswith("measured by od, the Technique setting") for _, why in skipped)
+    # and the reason names what WOULD be acceptable: with od chosen nothing qualifies, so the list of
+    # acceptable techniques was empty and the reason read "no single culture-level count () ... measured
+    # by od", an empty list where a reader looks for the answer (found in review, 2026-12-22)
+    assert reps == []
+    assert all(why == ("no per-strain series, and the Technique setting od is none of the culture-level "
+                       "counts this comparison can use (plates or flow cytometry)")
+               for _, why in skipped), skipped
 
 
 # ---- the one opening of the rule, for a ratio of the same proxy (#357) ----------------------------

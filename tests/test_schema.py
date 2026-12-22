@@ -1,9 +1,20 @@
 """The neutral-format contract: the shipped schema matches the code, and validation catches breakage."""
 import json
+from pathlib import Path
+
+import pytest
 
 from grownet.mgrowthdb import records_to_network
 from grownet.model import EVIDENCE, KNOWN_SCHEMAS, SCHEMA
-from grownet.schema import SCHEMA_DOC, SCHEMA_FILE, schema_json, validate_document
+from grownet.schema import (
+    _ONE_EVIDENCE_SCHEMAS,
+    SCHEMA_DOC,
+    SCHEMA_FILE,
+    schema_json,
+    validate_document,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def _good_doc():
@@ -266,6 +277,20 @@ def test_validate_names_the_version_without_misstating_what_it_means():
     assert "corrected p-value" not in said[SCHEMA]
     # and a /v1 file is still told which version it is, since that is the point of the id
     assert "grownet.interaction_network/v1" in said["grownet.interaction_network/v1"]
+    # The field whose meaning the id carries from /v7 on is `evidence`, one kind up to /v6 and the list
+    # of every kind from /v7. The note said `significance` means what it means in the current id, which
+    # is true of every id after /v0 and silent about the one field that differs: a reader of a /v6 file
+    # was told the only thing worth knowing concerns `significance` and then read `evidence` expecting a
+    # list (found in review, 2026-12-21). /v0 keeps its own note, which is the older and sharper one.
+    assert "`evidence`" in said["grownet.interaction_network/v1"]
+    assert "`evidence`" not in said[SCHEMA]
+    # /v0 declares `evidence` too and holds one kind, so BOTH clauses belong to it: a `not older` guard
+    # suppressed the second on the one id that already had a note, which is the reader this note exists
+    # for (found in review, 2026-12-22)
+    v0 = said["grownet.interaction_network/v0"]
+    assert "corrected p-value" in v0 and "`evidence`" in v0, v0
+    assert v0.count("schema grownet.interaction_network/v0") == 1, v0
+    assert "significance" not in said["grownet.interaction_network/v1"]
 
 
 def test_the_schema_and_validate_are_strict_in_the_same_direction():
@@ -687,19 +712,33 @@ def test_the_published_schema_accepts_every_format_id_it_lists():
     own shape, and `validate_document` below is what enforces which form belongs to which id.
     """
     evidence = json.loads(schema_json())["definitions"]["edge"]["properties"]["evidence"]
-    forms = evidence.get("anyOf") or [evidence]
-    assert {"type": "null"} in forms, "an arc that rests on nothing records null"
-    assert {"enum": list(EVIDENCE)} in forms, "a /v0 to /v6 document holds one value"
-    assert {"type": "array", "items": {"enum": list(EVIDENCE)}} in forms, "from /v7 it is a list"
+    # the EXACT set of forms, not "these three are among them": `{"type": "string"}` added to the list
+    # left every assertion of the first version of this test true while the schema accepted any string at
+    # all (found in review, 2026-12-21)
+    assert evidence == {"anyOf": [{"type": "null"},
+                                  {"enum": list(EVIDENCE)},
+                                  {"type": "array", "items": {"enum": list(EVIDENCE)}}]}
 
 
 def test_which_ids_hold_one_value_is_a_property_of_the_id():
     """Written as "every id but the current one", the next move of the format would have made every /v7
     document invalid, the published one included. The set is derived here from the version number, the
     way the test cannot drift with the code it checks."""
+    from grownet.model import holds_one_evidence
     from grownet.schema import _ONE_EVIDENCE_SCHEMAS
-    expected = tuple(x for x in KNOWN_SCHEMAS if int(x.rsplit("/v", 1)[1]) < 7)
-    assert _ONE_EVIDENCE_SCHEMAS == expected
+    # The rule itself, on ids this release does not hold: as "every id but the current one" it was
+    # IDENTICAL to this at /v7, so a test of today's set alone passes against the defect and only becomes
+    # a guard at the move that would have triggered it (found in review, 2026-12-21).
+    assert holds_one_evidence("grownet.interaction_network/v6")
+    assert not holds_one_evidence("grownet.interaction_network/v7")
+    assert not holds_one_evidence("grownet.interaction_network/v8")
+    assert not holds_one_evidence("grownet.interaction_network/v12")
+    # an id it cannot read raises rather than guessing which form that file holds
+    with pytest.raises(ValueError, match="/v<integer>"):
+        holds_one_evidence("grownet.interaction_network/v8-rc1")
+    with pytest.raises(ValueError, match="/v<integer>"):
+        holds_one_evidence("grownet.network_v8")
+    assert _ONE_EVIDENCE_SCHEMAS == tuple(x for x in KNOWN_SCHEMAS if holds_one_evidence(x))
     assert SCHEMA not in _ONE_EVIDENCE_SCHEMAS and "grownet.interaction_network/v6" in _ONE_EVIDENCE_SCHEMAS
 
 
@@ -714,3 +753,116 @@ def test_an_edge_that_holds_one_value_where_the_format_wants_a_list_is_a_problem
     assert [p for p in problems if "evidence" in p], problems
     assert not Edge(source="a", target="b", effect="inhibition", strength=-1.0, study_ids=("S",),
                     evidence=("biculture",)).validate()
+
+
+def test_a_real_validator_reads_the_shipped_schema_the_way_this_module_does():
+    """The shipped schema is the contract downstream tools check against, and nothing here had ever run
+    it through a JSON Schema library: that is how it came to refuse every older file the project itself
+    publishes, 236 to 358 arcs each, while `grownet validate` called them valid (found in review,
+    2026-12-21). `jsonschema` is a dev dependency for this one test; the tool's own validator stays
+    dependency-free, and a copy installed without the dev extras skips this.
+
+    Eight cases, the two directions of the per-id rule among them: the schema accepts a /v7 document only
+    with the list and an older one only with the single value, and refuses a value outside the vocabulary
+    in either form.
+    """
+    jsonschema = pytest.importorskip("jsonschema")
+    schema = json.loads(schema_json())
+    jsonschema.Draft7Validator.check_schema(schema)
+    validator = jsonschema.Draft7Validator(schema)
+
+    def document(schema_id, evidence):
+        return {"schema": schema_id, "nodes": [{"id": "a"}, {"id": "b"}], "studies": [{"id": "S"}],
+                "edges": [{"source": "a", "target": "b", "effect": "neutral", "study_ids": ["S"],
+                           "evidence": evidence}]}
+
+    older = _ONE_EVIDENCE_SCHEMAS[0]
+    for schema_id, evidence, valid in ((SCHEMA, ["biculture"], True), (SCHEMA, "biculture", False),
+                                       (SCHEMA, None, True), (SCHEMA, ["telepathy"], False),
+                                       (older, "biculture", True), (older, ["biculture"], False),
+                                       (older, None, True), (older, "telepathy", False)):
+        errors = list(validator.iter_errors(document(schema_id, evidence)))
+        assert bool(errors) != valid, f"{schema_id} with evidence {evidence!r}: {[e.message for e in errors]}"
+        # and the tool's own validator says the same of the same document, which is the whole point of
+        # having two: the dependency-free one is what a reader without a library runs
+        assert bool(validate_document(document(schema_id, evidence))) != valid
+
+
+def test_the_shipped_schema_accepts_every_file_the_project_publishes():
+    """Built here rather than read from a published artifact, so it runs without the network: one network
+    per format id, written by `publish_all` the way the daily workflow writes them."""
+    jsonschema = pytest.importorskip("jsonschema")
+    import sys
+    sys.path.insert(0, str(ROOT / "packaging"))
+    import publish_all
+
+    validator = jsonschema.Draft7Validator(json.loads(schema_json()))
+    records = [{"source": "a", "target": "b", "source_name": "Aaa aaa", "target_name": "Bbb bbb",
+                "effect": "inhibition", "strength": -1.0, "status": "present", "outcome": "quantified",
+                "metric": "auc", "evidence": ["biculture"], "study_id": "S1"},
+               {"source": "b", "target": "a", "source_name": "Bbb bbb", "target_name": "Aaa aaa",
+                "effect": "facilitation", "strength": 1.0, "status": "present", "outcome": "quantified",
+                "metric": "auc", "evidence": ["spent_medium"], "collection_time": "24 h", "study_id": "S1"}]
+    net = records_to_network(records)
+    payload = {"format": "grownet.all_result/v1", "network": json.loads(net.to_json()), "absent": None}
+    for schema_id in [None, *publish_all.older_formats()]:
+        out = payload if schema_id is None else publish_all.legacy_payload(payload, schema_id)
+        doc = out["network"]
+        assert not list(validator.iter_errors(doc)), \
+            f"{doc['schema']}: {[e.message for e in validator.iter_errors(doc)]}"
+        assert not validate_document(doc), (doc["schema"], validate_document(doc))
+
+
+def test_the_published_schema_refuses_a_collection_time_on_an_arc_that_rests_on_no_supernatant():
+    """`Edge.validate` has refused that since /v6, and the published schema said nothing about it.
+
+    A downstream tool is told to validate against the shipped schema for the full types and the per-id
+    rules; it accepted 120 arcs of today's file that grownet itself calls invalid (found in review,
+    2026-12-22). Both forms of the field, since one document schema covers every id.
+    """
+    jsonschema = pytest.importorskip("jsonschema")
+    validator = jsonschema.Draft7Validator(json.loads(schema_json()))
+
+    def doc(schema_id, evidence, time="24 h"):
+        edge = {"source": "a", "target": "b", "effect": "facilitation", "study_ids": ["S1"],
+                "evidence": evidence}
+        if time is not None:
+            edge["collection_time"] = time
+        return {"schema": schema_id, "meta": {"tool": "grownet", "derived_at": "2026-12-22T00:00:00+00:00"},
+                "nodes": [{"id": "a"}, {"id": "b"}], "studies": [{"id": "S1"}], "edges": [edge]}
+
+    cases = [(SCHEMA, ["spent_medium"], "24 h", True),
+             (SCHEMA, ["biculture", "spent_medium"], "24 h", True),
+             (SCHEMA, ["biculture"], "24 h", False),
+             (SCHEMA, ["biculture"], None, True),
+             ("grownet.interaction_network/v6", "spent_medium", "24 h", True),
+             ("grownet.interaction_network/v6", "dropout", "24 h", False)]
+    for schema_id, evidence, time, ok in cases:
+        d = doc(schema_id, evidence, time)
+        by_library = not list(validator.iter_errors(d))
+        by_us = not validate_document(d)
+        assert by_library is ok, (schema_id, evidence, time, [e.message for e in validator.iter_errors(d)])
+        # and the two readings of the same rule agree, which is what the module docstring promises
+        assert by_us is ok, (schema_id, evidence, time, validate_document(d))
+
+
+def test_both_validators_refuse_a_collection_time_that_is_not_the_study_s_words():
+    """The published schema says string or null and `validate_document`'s edge loop said nothing, so a
+    number or a list passed one validator and failed the other -- in the one field whose referential rule
+    the module's docstring now claims both hold (found in review, 2026-12-22)."""
+    jsonschema = pytest.importorskip("jsonschema")
+    from grownet.schema import SCHEMA_DOC, validate_document
+    doc = {"schema": "grownet.interaction_network/v7",
+           "nodes": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}], "studies": [{"id": "S1"}],
+           "edges": [{"source": "a", "target": "b", "effect": "inhibition", "study_ids": ["S1"],
+                      "evidence": ["spent_medium"], "collection_time": "24 h"}]}
+    validator = jsonschema.Draft7Validator(SCHEMA_DOC)
+
+    def both(value):
+        edge = dict(doc["edges"][0], collection_time=value)
+        one = dict(doc, edges=[edge])
+        return bool(list(validator.iter_errors(one))), bool(validate_document(one))
+
+    assert both("24 h") == (False, False) and both(None) == (False, False)      # the two controls
+    for bad in (24, ["24 h"], 0, {"when": "24 h"}):
+        assert both(bad) == (True, True), bad

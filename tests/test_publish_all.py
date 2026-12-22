@@ -12,6 +12,7 @@ from publish_all import floor, previous_arcs, release_notes  # noqa: E402
 
 from grownet.model import InteractionNetwork  # noqa: E402
 from grownet.published import FILE, MAX_AGE  # noqa: E402
+from grownet.schema import validate_document  # noqa: E402
 
 
 def test_a_collapsed_derivation_is_not_published():
@@ -701,3 +702,26 @@ def test_an_arc_left_out_takes_its_orphans_with_it():
     kept = publish_all.legacy_payload(payload, "grownet.interaction_network/v6")["network"]
     assert len(kept["edges"]) == 2 and [s["id"] for s in kept["studies"]] == ["S1", "S24"]
     assert [n["id"] for n in kept["nodes"]] == ["a", "b", "c", "d"]
+
+
+def test_the_file_for_an_id_that_declares_a_list_keeps_the_list():
+    """`evidence` is collapsed to one value for the readers who declare one value, and for nobody else.
+
+    The collapse ran for every id in `older_formats()`, which is "every id before the current one", so
+    the next move of the format would have written `all_result.v7.json` with a bare string while every
+    /v7 copy declares a list: each would have refused the file and derived All live, the load the daily
+    artifact exists to prevent (found in review, 2026-12-21). Checked here by moving the manifest on one
+    id, which is the only way to see it before the move happens.
+    """
+    payload = {"format": "grownet.all_result/v1",
+               "network": {"schema": "grownet.interaction_network/v7", "meta": {"tool": "grownet"},
+                           "nodes": [{"id": "a"}, {"id": "b"}], "studies": [{"id": "S1"}],
+                           "edges": [{"source": "a", "target": "b", "effect": "inhibition",
+                                      "evidence": ["dropout"], "study_ids": ["S1"]}]}}
+    as_v6 = publish_all.legacy_payload(payload, "grownet.interaction_network/v6")["network"]
+    assert as_v6["edges"][0]["evidence"] == "dropout", "one value, by the rule those files were written by"
+    assert not validate_document(as_v6), validate_document(as_v6)
+    # and the same payload written for readers of the id that declares a list keeps the list
+    as_v7 = publish_all.legacy_payload(payload, "grownet.interaction_network/v7")["network"]
+    assert as_v7["edges"][0]["evidence"] == ["dropout"]
+    assert not validate_document(as_v7), validate_document(as_v7)

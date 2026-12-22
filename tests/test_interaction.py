@@ -626,3 +626,36 @@ def test_a_monoculture_that_never_rises_has_no_rate_and_still_makes_the_arc_obli
     assert r["species_b"]["outcome"] == "obligate"
     reasons = [why for label, why in r["skipped"] if label.startswith(f"{B}: monoculture")]
     assert len(reasons) == 3 and all(why.startswith("no growth rate: no window rises") for why in reasons)
+
+
+def test_a_censored_bound_and_its_reason_rest_on_the_same_replicates():
+    """`_grown_values` judges the no-growth rule on the replicates WITHOUT an implausible spike, "so an
+    artifact cannot make a set count as grown", and then measured the bound over the whole set, artifact
+    included. The published `strength_bound` and `bound_rule` -- the only number a reader has for a
+    censored arc -- then came from a different set than the reason printed beside it: a spike at a start a
+    thousand times higher gave a bound of 60 where the set the rule judged gives 6, and the reason said
+    "2 replicates" (found in review, 2026-12-22; no live set has this shape today).
+
+    The spiked replicate is also reported now, and counted as missing data rather than as a replicate
+    without growth: this path returns before `_log_values`, which is the only place that reports a spike,
+    so the arc said 3 replicates on a side the rule judged on 2 and carried no `flagged` entry at all.
+    """
+    times = (0.0, 1.0, 2.0, 4.0)
+    flat = GrowthCurve("X", times, (1.0, 1.0, 1.0, 1.0), "h", "OD600")
+    spiked = GrowthCurve("X", times, (1000.0, 1.0, 500.0, 1.0), "h", "OD600")
+    reps = [Replicate([flat], "r1"), Replicate([flat], "r2"), Replicate([spiked], "r3")]
+    skipped, flagged, no_growth = [], [], []
+    values = interaction._grown_values(reps, "X", "the set", "max", "max", skipped,
+                                       interaction.SPIKE_FACTOR, flagged, no_growth, 4.0, 0.05, 1.5)
+    assert values == []
+    # the two the rule judged, not the three in the set
+    assert len(no_growth) == 2, no_growth
+    # and the third is reported, with its ratio
+    assert any("implausible spike" in reason for _, reason in skipped), skipped
+    assert [f["replicate"] for f in flagged] == ["r3"], flagged
+    # the bound rests on the judged set: its start is 1, not the spike's 1000
+    bound = interaction.no_growth_bound(interaction._unspiked(reps, "X", interaction.SPIKE_FACTOR), "X",
+                                       4.0, "max", 1.5)
+    assert bound["start"] == 1.0, bound
+    whole = interaction.no_growth_bound(reps, "X", 4.0, "max", 1.5)
+    assert whole["start"] > 1.0, whole

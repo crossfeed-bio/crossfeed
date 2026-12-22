@@ -216,9 +216,14 @@ def test_an_arc_from_one_organism_to_itself_is_counted_apart_from_the_cells():
     """
     net = _net([_arc("a", "b", 1.0), _arc("a", "a", 0.5)])
     got = matrix.counts(net)
-    assert got["arcs"] == 2                       # both reach the matrix
-    assert got["within_one_organism"] == 1        # one of them is a pair with itself
+    # the counts are a PARTITION of the arcs the matrix saw, so a self arc is in exactly one of them: it
+    # was in `arcs` and in `within_one_organism` both, and the four numbers the page prints as one
+    # explanation of one gap did not close -- 149 + 19 + 7 against 175 on the live --merge-genera matrix
+    # (found in review, 2026-12-22)
+    assert got["arcs"] == 1                       # the one that makes a cell
+    assert got["within_one_organism"] == 1        # the other is a pair with itself
     assert got["cells"] == 1                      # and so makes no cell: only A -> B does
+    assert got["arcs"] + got["spent_medium"] + got["within_one_organism"] == 2
 
     # the CSV is the thing that must agree, so it is read rather than assumed: exactly one off-diagonal
     # position carries a number, and the self pair's position holds the diagonal
@@ -850,3 +855,326 @@ def test_the_counts_do_not_count_an_arc_the_grid_does_not_hold():
     assert count["arcs"] == 1, "only the biculture arc reaches the grid"
     assert count["spent_medium"] == 1, "and the other is counted where the page can name it"
     assert count["cells"] == len(matrix.cells(net)[0]) == 1
+
+
+def test_the_readme_beside_the_grid_names_a_merged_arc_for_both_its_kinds():
+    """The sentence that explains which arcs the grid leaves out calls them spent-medium arcs.
+
+    A merged arc resting on a supernatant AND a co-culture is left out too, and the number it leaves out
+    is then a median of both comparisons, which this sentence said nothing about: the README beside the
+    matrix is where a reader learns why a cell is empty (found in review, 2026-12-21). No pair in
+    mGrowthDB is measured both ways today, so the clause is for the day one is.
+    """
+    net = _net([
+        {"source": "a", "target": "b", "source_name": "Aaa aaa", "target_name": "Bbb bbb",
+         "effect": "inhibition", "strength": -1.0, "status": "present", "outcome": "quantified",
+         "metric": "auc", "evidence": ["spent_medium"], "study_id": "S1"},
+        {"source": "c", "target": "b", "source_name": "Ccc ccc", "target_name": "Bbb bbb",
+         "effect": "inhibition", "strength": -2.0, "status": "present", "outcome": "quantified",
+         "metric": "auc", "evidence": ["biculture", "spent_medium"], "merged_arcs": 2, "study_id": "S1"}])
+    about = " ".join(matrix.matrix_about(net).split())   # the README is wrapped; read it as sentences
+    assert "2 arc(s) of this network are not in this matrix" in about
+    assert "1 of them rest on another comparison as well, merged with this one" in about
+    assert "median of both" in about
+    # and with no such arc the clause is absent, so the sentence does not promise a merge that is not there
+    plain = _net([{"source": "a", "target": "b", "source_name": "Aaa aaa", "target_name": "Bbb bbb",
+                   "effect": "inhibition", "strength": -1.0, "status": "present", "outcome": "quantified",
+                   "metric": "auc", "evidence": ["spent_medium"], "study_id": "S1"}])
+    assert "rest on another comparison" not in " ".join(matrix.matrix_about(plain).split())
+
+
+def test_the_readme_names_the_pairs_whose_cells_read_zero_for_having_no_cell():
+    """The sidecar enumerated four reasons a cell is 0 and none of them was this one, so a reader of the
+    live All matrix was told that 26 pairs had no arc derived when every arc of theirs rests on a
+    supernatant -- 10 of those arcs obligate or abolished, which is the recipient not growing in the
+    supernatant at all (found in review, 2026-12-22). The pairs are listed, as NA cells and sign
+    conflicts are."""
+    net = _net([
+        {"source": "a", "target": "b", "source_name": "Aaa aaa", "target_name": "Bbb bbb",
+         "effect": "inhibition", "strength": -1.0, "status": "present", "outcome": "quantified",
+         "metric": "auc", "evidence": ["spent_medium"], "study_id": "S1"},
+        {"source": "b", "target": "a", "source_name": "Bbb bbb", "target_name": "Aaa aaa",
+         "effect": "inhibition", "strength": None, "status": "present", "outcome": "abolished",
+         "metric": "auc", "evidence": ["spent_medium"], "study_id": "S1"},
+        {"source": "c", "target": "d", "source_name": "Ccc ccc", "target_name": "Ddd ddd",
+         "effect": "inhibition", "strength": -2.0, "status": "present", "outcome": "quantified",
+         "metric": "auc", "evidence": ["biculture"], "study_id": "S1"}])
+    about = matrix.matrix_about(net)
+    flat = " ".join(about.split())
+    assert "every arc of the pair rests on a cell-free supernatant and has no cell here" in flat
+    assert "SUPERNATANT PAIRS" in about
+    assert "Bbb bbb <- Aaa aaa (1 arc(s))" in about
+    assert "Aaa aaa <- Bbb bbb (1 arc(s), 1 of them obligate or abolished)" in about
+    assert "Ddd ddd <- Ccc ccc" not in about, "a pair with a real cell is not in this list"
+    # and the pairs are the ones the function names, whatever the record order
+    assert matrix.spent_medium_pairs(net) == [
+        ("Aaa aaa", "Bbb bbb", " (1 arc(s), 1 of them obligate or abolished)"),
+        ("Bbb bbb", "Aaa aaa", " (1 arc(s))")]
+
+
+def test_the_settings_block_says_what_the_run_applied_where_the_setting_is_a_default():
+    """A setting left alone is recorded as null, and `meta.no_growth` holds what ran, so the block read
+    "no_growth_alpha: null" beside the 50 obligate and 26 abolished arcs that the test at alpha 0.05
+    produced. A reader checking which rule censored an arc had the file that says nothing and a report
+    elsewhere that says 0.05 (found in review, 2026-12-22)."""
+    net = _net([{"source": "a", "target": "b", "source_name": "Aaa aaa", "target_name": "Bbb bbb",
+                 "effect": "inhibition", "strength": -1.0, "status": "present", "outcome": "quantified",
+                 "metric": "auc", "evidence": ["biculture"], "study_id": "S1"}])
+    net.meta.update({"settings": {"no_growth_alpha": None, "no_growth_factor": None, "metric": "auc"},
+                     "no_growth": {"alpha": 0.05, "factor": 1.5, "applied": True}})
+    about = matrix.matrix_about(net)
+    assert "no_growth_alpha: null   <- the run applied 0.05" in about
+    assert "no_growth_factor: null   <- the run applied 1.5" in about
+    assert "metric: \"auc\"\n" in about, "a setting that was given carries no such note"
+    # and a derivation with no such rule says nothing it cannot measure
+    net.meta["no_growth"] = {"applied": False, "why": "this derivation has no no-growth rule"}
+    assert "the run applied" not in matrix.matrix_about(net)
+
+
+def test_the_supernatant_pairs_section_ends_where_the_next_paragraph_begins():
+    """Every other section of this file ends with a blank line, and this one did not: the two paragraphs
+    that follow it were printed under the heading, as part of the list of pairs, where a reader takes
+    "In R: read.csv(...)" for a pair (found in review, 2026-12-22)."""
+    net = _net([
+        {"source": "a", "target": "b", "source_name": "Aaa aaa", "target_name": "Bbb bbb",
+         "effect": "inhibition", "strength": -1.0, "status": "present", "outcome": "quantified",
+         "metric": "auc", "evidence": ["spent_medium"], "study_id": "S1"}])
+    lines = matrix.matrix_about(net).splitlines()
+    at = next(i for i, line in enumerate(lines) if line.startswith("SUPERNATANT PAIRS"))
+    listed = []
+    for line in lines[at + 2:]:
+        if not line.strip():
+            break
+        listed.append(line)
+    assert listed == ["  Bbb bbb <- Aaa aaa (1 arc(s))"], listed
+
+
+def test_a_pair_with_a_judged_absent_arc_of_its_own_is_not_said_to_rest_only_on_a_supernatant():
+    """A pair can hold a judged-absent arc IN the vessel beside its supernatant arcs, and then "every arc
+    of these pairs rests on a cell-free supernatant" is false: 1 of the 26 live pairs is that pair, whose
+    drop-out arc in SMGDB00000008 was compared in the vessel and judged no interaction (found in review,
+    2026-12-22). Its cell reads 0 for both reasons, so it stays in the list and the note says what else
+    is there."""
+    net = _net([
+        {"source": "a", "target": "b", "source_name": "Aaa aaa", "target_name": "Bbb bbb",
+         "effect": "inhibition", "strength": -1.0, "status": "present", "outcome": "quantified",
+         "metric": "auc", "evidence": ["spent_medium"], "study_id": "S1"},
+        {"source": "a", "target": "b", "source_name": "Aaa aaa", "target_name": "Bbb bbb",
+         "effect": "none", "strength": 0.0, "status": "absent", "outcome": "quantified",
+         "metric": "auc", "evidence": ["dropout"], "study_id": "S2"}])
+    assert matrix.spent_medium_pairs(net) == [
+        ("Bbb bbb", "Aaa aaa", " (1 arc(s), and 1 arc of this pair was compared in the vessel and "
+                               "was judged no interaction)")]
+    about = matrix.matrix_about(net)
+    assert "every arc of the pair that this matrix would take rests on a cell-free" in about
+    # and the heading of the section says the same, rather than claiming every arc of the pair
+    assert "SUPERNATANT PAIRS: left at 0 because every arc of the pair that this matrix would take" in about
+
+
+def test_a_supernatant_bound_is_not_part_of_a_cell_s_bound():
+    """`bounded_cells` is the NA cells of THIS matrix, and a supernatant arc has no cell in it: a pair
+    with an in-vessel censored arc and a supernatant censored arc published the median of the two as the
+    cell's bound, which is a bound on no comparison anybody ran (found in review, 2026-12-22)."""
+    net = _net([
+        {"source": "a", "target": "b", "source_name": "Aaa aaa", "target_name": "Bbb bbb",
+         "effect": "promotion", "strength": None, "strength_bound": 1.0, "status": "present",
+         "outcome": "obligate", "metric": "auc", "evidence": ["biculture"], "study_id": "S1"},
+        {"source": "a", "target": "b", "source_name": "Aaa aaa", "target_name": "Bbb bbb",
+         "effect": "promotion", "strength": None, "strength_bound": 5.0, "status": "present",
+         "outcome": "obligate", "metric": "auc", "evidence": ["spent_medium"], "study_id": "S1"}])
+    assert matrix.bounded_cells(net) == [("Bbb bbb", "Aaa aaa", 1.0)]
+
+
+def test_the_pairs_section_reads_the_judged_absent_arcs_wherever_the_run_keeps_them():
+    """A run that leaves the absent arcs out of the file still DRAWS them in the picture, which names them
+    on 15 of the 26 live pairs, while the sidecar beside it scanned only the network and so promised a
+    note that the published run could never print (found in review, 2026-12-22)."""
+    present = _net([
+        {"source": "a", "target": "b", "source_name": "Aaa aaa", "target_name": "Bbb bbb",
+         "effect": "inhibition", "strength": -1.0, "status": "present", "outcome": "quantified",
+         "metric": "auc", "evidence": ["spent_medium"], "study_id": "S1"}])
+    absent = _net([
+        {"source": "a", "target": "b", "source_name": "Aaa aaa", "target_name": "Bbb bbb",
+         "effect": "none", "strength": 0.0, "status": "absent", "outcome": "quantified",
+         "metric": "auc", "evidence": ["dropout"], "study_id": "S2"}])
+    assert matrix.spent_medium_pairs(present) == [("Bbb bbb", "Aaa aaa", " (1 arc(s))")]
+    assert matrix.spent_medium_pairs(present, absent) == [
+        ("Bbb bbb", "Aaa aaa", " (1 arc(s), and 1 arc of this pair was compared in the vessel and "
+                               "was judged no interaction)")]
+    assert "was compared in the vessel" in matrix.matrix_about(present, absent_net=absent)
+
+
+def test_a_judged_absent_arc_of_the_pair_says_where_it_was_compared():
+    """"Compared in the vessel" was false of 14 of the 15 live pairs that hold one: those arcs rest on a
+    supernatant themselves, in the study where nothing was ever in a vessel, so the note said the opposite
+    of the truth under a heading about an organism that was never in one (found in review, 2026-12-22)."""
+    def pairs(evidence):
+        present = _net([
+            {"source": "a", "target": "b", "source_name": "Aaa aaa", "target_name": "Bbb bbb",
+             "effect": "inhibition", "strength": -1.0, "status": "present", "outcome": "quantified",
+             "metric": "auc", "evidence": ["spent_medium"], "study_id": "S1"}])
+        absent = _net([
+            {"source": "a", "target": "b", "source_name": "Aaa aaa", "target_name": "Bbb bbb",
+             "effect": "none", "strength": 0.0, "status": "absent", "outcome": "quantified",
+             "metric": "auc", "evidence": evidence, "study_id": "S2"}])
+        return matrix.spent_medium_pairs(present, absent)[0][2]
+
+    # ... each clause in the number it counts: "1 arc(s) ... rest ... and were" disagreed with itself
+    # on 13 of today's 14 live notes (found in review, 2026-12-22)
+    assert "1 arc of this pair rests on a supernatant too and was judged no interaction" \
+        in pairs(["spent_medium"])
+    assert "compared in the vessel" not in pairs(["spent_medium"])
+    assert "1 arc of this pair was compared in the vessel and was judged no interaction" \
+        in pairs(["dropout"])
+    # and two of them read as two
+    two = _net([{"source": "a", "target": "b", "source_name": "Aaa aaa", "target_name": "Bbb bbb",
+                 "effect": "none", "strength": 0.0, "status": "absent", "outcome": "quantified",
+                 "metric": "auc", "evidence": ["dropout"], "study_id": sid} for sid in ("S2", "S3")])
+    present = _net([_arc("a", "b", 2.0, evidence=["spent_medium"], study_id="S1")])
+    assert "2 arcs of this pair were compared in the vessel and were judged no interaction" \
+        in matrix.spent_medium_pairs(present, two)[0][2]
+
+
+def test_a_self_arc_is_counted_once_whatever_it_rests_on():
+    """Two live supernatant arcs from one genus to itself under --merge-genera fell between the two
+    sentences: counted among the arcs resting on a spent medium, where the sentence says the picture marks
+    their pair (the picture draws the diagonal, and the pairs list skips a self pair), and left out of the
+    within-one-organism count, which the picture's own diagonal hover named -- 7 against the page's 5
+    (found in review, 2026-12-22)."""
+    net = _net([
+        {"source": "a", "target": "a", "source_name": "Aaa aaa", "target_name": "Aaa aaa",
+         "effect": "inhibition", "strength": -1.0, "status": "present", "outcome": "quantified",
+         "metric": "auc", "evidence": ["spent_medium"], "study_id": "S1"},
+        {"source": "a", "target": "a", "source_name": "Aaa aaa", "target_name": "Aaa aaa",
+         "effect": "facilitation", "strength": 1.0, "status": "present", "outcome": "quantified",
+         "metric": "auc", "evidence": ["biculture"], "study_id": "S1"},
+        {"source": "b", "target": "c", "source_name": "Bbb bbb", "target_name": "Ccc ccc",
+         "effect": "inhibition", "strength": -2.0, "status": "present", "outcome": "quantified",
+         "metric": "auc", "evidence": ["spent_medium"], "study_id": "S1"}])
+    count = matrix.counts(net)
+    assert count["within_one_organism"] == 2, count
+    # ... and in that one only: `spent_medium_arcs`, which the file beside the grid and the picture's
+    # caption print, drops it too, so the three counts partition the arcs the matrix saw (found in the
+    # next round of the same review, where the file said 21 against the page's 19)
+    assert count["spent_medium"] == 1, count            # the one that is not a pair with itself
+    assert matrix.spent_medium_arcs(net) == count["spent_medium"], matrix.spent_medium_arcs(net)
+
+
+def test_the_arcs_a_sign_conflict_kept_out_of_a_cell_are_counted_apart():
+    """The page explained the gap between the arcs that reach the grid and the cells they make as arcs of
+    one pair merging by their median: of the live 17-arc gap, 3 merged and 14 are in the three
+    sign-conflict pairs, which `cells` refuses to merge -- the opposite of the reason given (found in
+    review, 2026-12-22)."""
+    net = _net([
+        {"source": "a", "target": "b", "source_name": "Aaa aaa", "target_name": "Bbb bbb",
+         "effect": "inhibition", "strength": -1.0, "status": "present", "outcome": "quantified",
+         "metric": "auc", "evidence": ["biculture"], "study_id": "S1"},
+        {"source": "a", "target": "b", "source_name": "Aaa aaa", "target_name": "Bbb bbb",
+         "effect": "facilitation", "strength": 2.0, "status": "present", "outcome": "quantified",
+         "metric": "auc", "evidence": ["biculture"], "study_id": "S2"}])
+    count = matrix.counts(net)
+    assert count["in_conflict"] == 2 and count["conflict_pairs"] == 1, count
+    # ... and a SELF pair is not one of them, the CONFLICTS list beside the grid dropping it for the same
+    # reason the diagonal sentence exists. Counting them had the page report 34 arcs in 17 pairs of the
+    # live --merge-genera run where that list held 15, and 4 of the 34 were also inside the
+    # within-one-organism count, so the gap read 41 against a real 35 (found in review, 2026-12-22).
+    with_self = _net([
+        {"source": "a", "target": "a", "source_name": "Aaa", "target_name": "Aaa",
+         "effect": "inhibition", "strength": -1.0, "status": "present", "outcome": "quantified",
+         "metric": "auc", "evidence": ["biculture"], "study_id": "S1"},
+        {"source": "a", "target": "a", "source_name": "Aaa", "target_name": "Aaa",
+         "effect": "facilitation", "strength": 2.0, "status": "present", "outcome": "quantified",
+         "metric": "auc", "evidence": ["biculture"], "study_id": "S2"}])
+    count = matrix.counts(with_self)
+    assert count["in_conflict"] == 0 and count["conflict_pairs"] == 0, count
+    assert count["within_one_organism"] == 2, count
+    about = matrix.matrix_about(with_self)
+    assert not any(line.startswith("CONFLICTS") for line in about.splitlines()), about
+
+
+def test_the_judged_absent_arcs_are_keyed_as_the_network_is_keyed():
+    """A run reads its judged-absent arcs before the genus merge, so under --merge-genera they were strain
+    ids where the network holds genus names: no pair of theirs matched, and the note the picture and this
+    file print was absent from every genus run -- 167 mentions in the live All picture, 0 in the
+    --merge-genera one (found in review, 2026-12-22)."""
+    from grownet.derive import merge_genus
+
+    present = [{"source": "a", "target": "b", "source_name": "Aaa aaa", "target_name": "Bbb bbb",
+                "effect": "inhibition", "strength": -1.0, "status": "present", "outcome": "quantified",
+                "metric": "auc", "evidence": ["spent_medium"], "study_id": "S1"}]
+    absent = [{"source": "a2", "target": "b2", "source_name": "Aaa other", "target_name": "Bbb other",
+               "effect": "none", "strength": 0.0, "status": "absent", "outcome": "quantified",
+               "metric": "auc", "evidence": ["spent_medium"], "study_id": "S2"}]
+    merged_present, _ = merge_genus([dict(r) for r in present], True)
+    unmerged = matrix.spent_medium_pairs(_net(merged_present), _net([dict(r) for r in absent]))
+    assert unmerged == [("Bbb", "Aaa", " (1 arc(s))")], unmerged
+    merged_absent, _ = merge_genus([dict(r) for r in absent], True)
+    said = matrix.spent_medium_pairs(_net(merged_present), _net(merged_absent))
+    assert said == [("Bbb", "Aaa", " (1 arc(s), and 1 arc of this pair rests on a supernatant too and "
+                                  "was judged no interaction)")], said
+
+
+def test_what_the_grid_holds_is_one_sentence_and_counts_a_single_organism_in_the_singular():
+    """The picture's line carried the supernatant clause and not the self-arc one, so a run whose only
+    left-out arcs were an organism with itself said nothing about them, and both lines read "1 organisms"
+    where a matrix has one (found in review, 2026-12-22). One sentence in one place, so the two cannot
+    drift again.
+    """
+    base = {"organisms": 4, "cells": 3, "arcs": 5, "spent_medium": 0, "within_one_organism": 0}
+    assert matrix.what_the_grid_holds(base) == "4 organism(s), 3 cell(s) from 5 arc(s)"
+    assert ";" not in matrix.what_the_grid_holds(base)
+    one = matrix.what_the_grid_holds({**base, "organisms": 1, "cells": 1, "arcs": 1})
+    assert one == "1 organism, 1 cell from 1 arc", one
+    # the self-arc clause alone, which the picture's line used to drop
+    self_only = matrix.what_the_grid_holds({**base, "within_one_organism": 2})
+    assert self_only.endswith("; 2 arc(s) are an organism with itself, which the diagonal of a plain "
+                              "adjacency matrix does not carry"), self_only
+    both = matrix.what_the_grid_holds({**base, "spent_medium": 7, "within_one_organism": 2})
+    assert both.count(";") == 2 and "rest on a spent medium" in both and "with itself" in both
+
+
+def test_an_empty_matrix_says_it_is_empty_instead_of_explaining_cells_it_has_none_of():
+    """A 0 x 0 matrix is a file of one empty field, and the sidecar described its rows, columns, diagonal,
+    0 cells and NA cells, then handed the reader `read.csv(file, row.names = 1)` -- which on that file
+    stops with "first five rows are empty: giving up" (checked in R 4.6, 2026-12-22). It says what the
+    file is and what could have emptied it, and keeps the settings the run used (found in review).
+    """
+    from grownet.model import InteractionNetwork
+    said = matrix.matrix_about(InteractionNetwork(meta={"settings": {"min_studies": 5}}), "m.csv")
+    assert "describes m.csv, 0 x 0" in said
+    assert "EMPTY" in said and "holds one empty field and no grid" in said
+    assert "first five rows are empty: giving up" in said
+    assert "rests on a cell-" in said and "free supernatant, which has no cell here" in said
+    # nothing about cells that are not there, and no recipe to read it with
+    for absent in ("READING IT", "Rows are the affected organism", "NA is a comparison",
+                   "0 is no arc", "read.csv(file", "check.names = FALSE", "SOURCES"):
+        assert absent not in said, absent
+    # ... and the settings the run was given are still here, where a reader looks for them
+    assert "SETTINGS\n  min_studies: 5" in said
+    # the control: one organism is a grid, and gets the full description back
+    one = matrix.matrix_about(_net([_arc("a", "b", 1.0)]), "m.csv")
+    assert "EMPTY" not in one and "READING IT" in one and "check.names = FALSE" in one
+
+
+def test_the_sidecar_marks_a_setting_the_derivation_never_read():
+    """The report marks them and the sidecar listed them flat, so under the integrated form the file
+    beside the grid printed 8 keys -- `include_dropout: true` where that form derives no drop-out arc,
+    `metric` where the metric changes no number -- as if each had shaped the grid (found in review,
+    2026-12-22). The two surfaces now say the same thing about the same keys.
+    """
+    from grownet.model import InteractionNetwork
+    meta = {"settings": {"include_dropout": True, "metric": "auc", "min_studies": 1},
+            "settings_not_used": ["include_dropout", "metric"]}
+    said = matrix.matrix_about(InteractionNetwork(meta=meta), "m.csv")
+    assert "include_dropout: true   <- not read by this derivation, so it did not shape this grid" in said
+    assert "metric: \"auc\"   <- not read by this derivation" in said
+    assert "min_studies: 1\n" in said and "min_studies: 1   <-" not in said
+    # alpha 0 switches the test off, and the note says that rather than blaming the derivation
+    off = matrix.matrix_about(InteractionNetwork(meta={
+        "settings": {"no_growth_alpha": 0, "no_growth_factor": 1.5},
+        "settings_not_used": ["no_growth_factor"]}), "m.csv")
+    assert "alpha 0 switches the test off and nothing was censored" in off
+    # a default recorded as null still reports what the run applied, as it did before
+    ran = matrix.matrix_about(InteractionNetwork(meta={
+        "settings": {"no_growth_alpha": None}, "no_growth": {"alpha": 0.05}}), "m.csv")
+    assert "no_growth_alpha: null   <- the run applied 0.05" in ran

@@ -616,5 +616,118 @@
         }
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "schema"
+        ],
+        "properties": {
+          "schema": {
+            "enum": [
+              "grownet.interaction_network/v6",
+              "grownet.interaction_network/v5",
+              "grownet.interaction_network/v4",
+              "grownet.interaction_network/v3",
+              "grownet.interaction_network/v2",
+              "grownet.interaction_network/v1",
+              "grownet.interaction_network/v0"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "edges": {
+            "items": {
+              "properties": {
+                "evidence": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "enum": [
+                        "biculture",
+                        "dropout",
+                        "steady_state",
+                        "spent_medium"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "edges": {
+            "items": {
+              "properties": {
+                "evidence": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "enum": [
+                          "biculture",
+                          "dropout",
+                          "steady_state",
+                          "spent_medium"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "edges": {
+          "items": {
+            "if": {
+              "required": [
+                "collection_time"
+              ],
+              "properties": {
+                "collection_time": {
+                  "type": "string"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "evidence"
+              ],
+              "properties": {
+                "evidence": {
+                  "anyOf": [
+                    {
+                      "const": "spent_medium"
+                    },
+                    {
+                      "type": "array",
+                      "contains": {
+                        "const": "spent_medium"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

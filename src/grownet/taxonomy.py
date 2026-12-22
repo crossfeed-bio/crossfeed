@@ -39,12 +39,15 @@ class SpeciesIndex(dict):
     """The species list: genus and species key -> {taxon id: a name seen for it}, as a plain dict, plus
     `current`: taxon id -> its current name, the one used by the most recently published study holding it
     (Karoline, #24, 2026-09-18). Old names stay in the list, so they still resolve. `studies`: the ids of
-    every study the crawl found, in id order, which the page's All network derives."""
+    every study the crawl found, in id order, which the page's All network derives. `studies_with`: taxon
+    id -> the ids of the studies whose experiments hold it, which the crawl sees and mGrowthDB's own
+    strain search does not always return (see `studies_holding`)."""
 
-    def __init__(self, *args, current=None, studies=(), **kwargs):
+    def __init__(self, *args, current=None, studies=(), studies_with=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.current = dict(current or {})
         self.studies = list(studies)
+        self.studies_with = {k: list(v) for k, v in (studies_with or {}).items()}
 
 
 def species_index(client, max_studies: int = MAX_STUDIES, progress=None) -> dict:
@@ -62,7 +65,7 @@ def species_index(client, max_studies: int = MAX_STUDIES, progress=None) -> dict
     ids = study_ids_in_order(client, STUDY_ID, max_studies, MISS_RUN)
     experiment_ids = [e["id"] for sid in ids for e in (client.get_study(sid) or {}).get("experiments", [])]
     _each(client.get_experiment, experiment_ids, progress, "Reading the species list of mGrowthDB")
-    index, published = {}, []
+    index, published, holds = {}, [], {}
     for order, sid in enumerate(ids):
         try:
             experiments = client.study_experiments(sid)       # from the cache the parallel reads filled
@@ -71,6 +74,12 @@ def species_index(client, max_studies: int = MAX_STUDIES, progress=None) -> dict
         for exp in experiments:
             for name, taxon in _strain_entries(exp):
                 index.setdefault(genus_species(name), {}).setdefault(taxon, name)
+                # ... and WHERE it was seen, which is what a species search needs and mGrowthDB's strain
+                # search does not always give: 64 of the 108 taxa in this crawl today sit in studies that
+                # search does not return for them, and for 13 of the 28 studies that tag strains at all it
+                # names not one of their taxa -- SMGDB00000024, the spent-media study, among them
+                # (measured live taxon by taxon, 2026-12-22; see `studies_holding`)
+                holds.setdefault(taxon, set()).add(sid)
         published.append(((client.get_study(sid) or {}).get("publishedAt") or "", order, experiments))
     seen: dict = {}
     for _, _, experiments in sorted(published, key=lambda p: (p[0], p[1])):    # the latest publication last
@@ -78,7 +87,33 @@ def species_index(client, max_studies: int = MAX_STUDIES, progress=None) -> dict
             for name, taxon in _strain_entries(exp):
                 seen.setdefault(taxon, []).append(name)
     current = {taxon: current_name(names) for taxon, names in seen.items()}
-    return SpeciesIndex(index, current=current, studies=ids)
+    return SpeciesIndex(index, current=current, studies=ids,
+                        studies_with={t: sorted(v) for t, v in holds.items()})
+
+
+def studies_holding(index, taxon_ids, found=()) -> list:
+    """The studies to search for these taxa: what mGrowthDB's strain search returned, plus what the
+    species-list crawl saw, in id order.
+
+    What is missing from the search is individual strain-to-study associations, not whole studies. Of
+    today's 32 studies, 28 tag strains with NCBI ids in their experiments, and for 13 of those the search
+    names the study for NOT ONE of its taxa -- SMGDB00000024 among them, so no species query could reach
+    the spent-media study while `--all` derives 120 arcs from it, and the page told the reader "mGrowthDB
+    holds these strains, but no study grows them", a negative the same tool's own All run disproves. One
+    more, SMGDB00000018, is named for 4 of its 10 taxa and missing for 6, which is why the gap is read per
+    association here and not per study. Of the 108 taxa in the crawl the search returns nothing at all for
+    41 and some studies but not others for 23: 64 incomplete, 44 complete. (The remaining 4 studies tag no
+    strain with an NCBI id at all, so there is nothing to index for them -- a separate matter, and not
+    this one.) Measured live 2026-12-22, taxon by taxon; it is not a lag, SMGDB00000031 and 32 being
+    indexed while SMGDB00000009 from November 2025 is not.
+
+    The crawl is already in hand: it is what resolved the name. mGrowthDB's data are not corrected here;
+    its index is simply not taken as the whole truth when this tool has read the experiments itself.
+    """
+    seen = {str(t) for t in taxon_ids}
+    crawled = {sid for taxon, sids in getattr(index, "studies_with", {}).items() if str(taxon) in seen
+               for sid in sids}
+    return sorted({*found, *crawled})
 
 
 def current_name(names: list) -> str:

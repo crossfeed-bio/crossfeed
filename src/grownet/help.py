@@ -170,7 +170,8 @@ SETTINGS = {
                    "How an interaction is derived. The first two answer different questions and neither is "
                    "the stricter version of the other, so each is the default for its own job. "
                    "replicate (the default) is the comparison the collaboration specified, a growth "
-                   "property of the replicates with the partner against the replicates without it. It "
+                   "property of the replicates in the set that holds the partner, or what it left behind, "
+                   "against the replicates without it. It "
                    "needs only two measurements per set, so a sparsely sampled study still gives it "
                    "something, and it is the only form that gives the three kinds of evidence a network "
                    "rests on besides a biculture: an arc from a community compared with the same "
@@ -233,13 +234,19 @@ SETTINGS = {
                             "is the effect of what it left behind: it carries no partner abundance, there "
                             "is nothing of that organism to average, and the adjacency matrix holds no such "
                             "arc, since a cell of the matrix multiplies the actor's abundance. One arc per "
-                            "carbon source, because what an organism leaves depends on what it was fed. "
-                            "Each arc says when the supernatant was taken off that organism, or that the "
-                            "study records no collection time, which is the case for every study mGrowthDB "
-                            "holds today: how long it grew first changes what it leaves, so two arcs from "
+                            "carbon source and per recipient strain record, because what an organism "
+                            "leaves depends on what it was fed and the control is that strain's own "
+                            "monoculture: where several strains of one species are one node, a pair of "
+                            "nodes carries several arcs on one carbon source. "
+                            "Each arc says when the supernatant was taken off that organism, or that no "
+                            "collection time could be read from the study, which is the case for every "
+                            "study mGrowthDB holds today: how long it grew first changes what it "
+                            "leaves, so two arcs from "
                             "supernatants collected at different times are not the same measurement. An "
-                            "organism grown in its own supernatant gives no arc, since that measures the "
-                            "organism against itself. Where such runs are measured by the optical density "
+                            "run whose donor and recipient are the same species gives no arc, even where "
+                            "they are two strains and two nodes of this network: that measures "
+                            "competition within one species. Where such runs are measured by the "
+                            "optical density "
                             "of the whole culture, which is how the one study holding them measures them, "
                             "the ratio rests on a culture-level proxy and every arc says so. It governs "
                             "the default derivation: the integrated and steady-state forms make no such "
@@ -252,9 +259,9 @@ SETTINGS = {
                         "and the gLV mode button unticks it: a gLV coefficient is meant to be the direct "
                         "effect of one organism on another, which an arc that may act through a third "
                         "species is not. It governs the default derivation, where it decides most of the "
-                        "network: on the live corpus, with it the All network holds 145 arcs over 24 "
-                        "organisms and without it 23 arcs over 11, because 122 of those arcs are "
-                        "drop-out arcs. It changes nothing under the integrated form, which gLV mode "
+                        "network: on the live corpus, with it the All network holds 356 arcs over 42 "
+                        "organisms and without it 234 arcs over 30, because 122 of those arcs are "
+                        "drop-out arcs (2026-12-22). It changes nothing under the integrated form, which gLV mode "
                         "selects: that one refuses a community of three or more members, since fitting a "
                         "row inside one is a new kind of evidence and needs a decision first."),
     "include_non_batch": ("Include chemostat and serial dilution experiments", "--include-non-batch",
@@ -354,7 +361,9 @@ SETTINGS = {
                    "word can reach several media: a medium with a sugar added or a carbon source left out "
                    "is another environment, and SMGDB00000026 varies the sugars in Wilkins-Chalgren "
                    "seventeen ways. Those are never pooled, they give separate arcs, and the report names "
-                   "every medium a search read, so name an experiment id to read one of them alone. On the "
+                   "every medium your entry matched, so name an experiment id to read one of them alone "
+                   "(with the box empty the report lists no media, since nothing was matched). "
+                   "On the "
                    "command line a study id given this way replaces the study argument."),
     "technique": ("Technique", "--technique NAME",
                   "Keep only curves measured by this mGrowthDB technique (fc for flow cytometry, 16s, qpcr, "
@@ -413,7 +422,8 @@ CLI_ONLY = {
     "--no-published": "with --all, derive live instead of reading the network derived once a day",
     "--no-cache": "read everything from mGrowthDB again, instead of reusing what an earlier run read for "
                   "a study whose uploadedAt has not changed. Responses are kept in the user cache "
-                  "directory, never in the repository, and GROWNET_CACHE overrides where",
+                  "directory, never in the repository, and GROWNET_CACHE overrides where. With --all it "
+                  "derives live as well, the daily network being up to 36 hours old itself",
     "--live": "fetch from the mGrowthDB API (the normal case)",
     "--fixture": "derive from a JSON list of interaction records instead (offline, for testing)",
     "--deriver": "plug in your own derivation method, given as module:ClassName (one study at a time)",
@@ -429,9 +439,11 @@ CLI_ONLY = {
 EDGE_ATTRIBUTES = {
     "source": "the organism whose presence is varied (node id)",
     "target": "the organism whose growth is measured (node id)",
-    "effect": "facilitation (the target grows more with the source) or inhibition (less); neutral for a mean "
+    "effect": "facilitation (the target grows more in the set that holds the source, or what it left "
+          "behind) or inhibition (less); neutral for a mean "
               "of exactly zero, which has no direction",
-    "strength": "log2 of the target's growth with the source over without it, as the mean over "
+    "strength": "log2 of the target's growth in the set that holds the source, or its cell-free "
+                "supernatant, over the set without it, as the mean over "
                 "replicates; empty for obligate and abolished. Under the specified comparison this is "
                 "exactly log2(metric_with / metric_without). Under the integrated form it is the mean of "
                 "the per-replicate log2 effects while that pair comes from the median coefficient, so "
@@ -445,8 +457,14 @@ EDGE_ATTRIBUTES = {
           "matched, the rate selection variance added; and under the steady-state "
           "derivation, from the bootstrap over vessels, or over runs where runs were pooled",
     "se": "standard error of the strength",
-    "n_with": "replicates with the source present",
-    "n_without": "replicates with the source absent",
+    # NOT "with the source present": under a spent-medium comparison the source is in NEITHER set, and
+    # 120 of today's live arcs rest on one. The report and the page's own table were reworded for this in
+    # 2026-12-21 and this table, which is where a reader learns what the number means, was left behind
+    # (found in review, 2026-12-22).
+    "n_with": "replicates in the set that holds the source, or what it left behind (its cell-free "
+              "supernatant, where the source itself was never in the vessel)",
+    "n_without": "replicates in the set without it: the plain medium under a spent-medium comparison, "
+                 "the target alone or the community without the source under the others",
     "weight": "|strength|, always positive, for widths and layouts",
     "effect_over_sd": "|strength| / sd, the number the absence threshold cuts; filter on it to apply "
                       "another k",
@@ -526,23 +544,36 @@ EDGE_ATTRIBUTES = {
     "cultivation_mode": "batch, chemostat, and so on, as mGrowthDB records it",
     "medium": "the growth medium the comparison ran in, as mGrowthDB names it on the experiment's "
               "compartments; empty when it names none",
-    "partner_abundance": "the source's own abundance in the co-cultures, averaged over the window the "
-                         "target's growth rate was fitted in; the x_j a gLV coefficient divides by",
+    "partner_abundance": "the source's own abundance in the set that holds it, averaged over the window "
+                         "the target's growth rate was fitted in; the x_j a gLV coefficient divides by. "
+                         "Null on a spent-medium arc, where the source was not in the vessel",
     "partner_abundance_unit": "the abundance unit that number is in, as measured; never converted",
-    "partner_abundance_n": "co-culture replicates behind that median",
-    "metric_with": "the target's own growth property in the co-culture, as a number rather than a ratio: "
-                   "under the specified comparison the geometric mean over the replicates with the "
-                   "source present, and under the integrated form the fitted row evaluated WITH the "
+    "partner_abundance_n": "replicates of that set behind the median",
+    "metric_with": "the target's own growth property in the set that holds the source, or what it left "
+                   "behind (its cell-free supernatant, where the source itself was never in the "
+                   "vessel), as a number "
+                   "rather than a ratio: under the specified comparison the geometric mean over those "
+                   "replicates, and under the integrated form the fitted row evaluated WITH the "
                    "partner's term. Either way (metric_with - metric_without) / partner_abundance is the "
                    "coefficient, which is what a gLV cell is built from; under the integrated form it is "
                    "not the pair whose log2 ratio strength reports, so do not read one off the other",
-    "metric_without": "the same without the source. A 0 is a SENTINEL for the set that failed the "
-                      "no-growth rule, not a measured zero: under a growth rate it is the rate that was "
-                      "measured, and under auc or max the set did grow and failed a rule about how "
-                      "much, so the number it reached is not 0. How far from 0 it was is usually on "
-                      "the same arc, as strength_bound with the rule that gave it: on the corpus those "
-                      "bounds put the without-side at up to 85 per cent of the with-side (2026-11-14). On 3 of the "
-                      "15 censored arcs there is NO bound and strength_bound is empty, because the rule "
+    "metric_without": "the same for the set without the source, which for a spent-medium arc is the plain "
+                      "medium on the same carbon source. A 0 is usually a SENTINEL for the set that failed "
+                      "the no-growth rule rather than a measured zero: under a growth rate it is the rate "
+                      "that was measured, and under auc or max such a set did grow and failed a rule "
+                      "about how much, so the number it reached is not 0. Where the curves are a "
+                      "culture-level optical density that starts at exactly zero, as the one "
+                      "spent-media study's are, it can also be the measured area. On today's corpus the "
+                      "metric without the source is a measured 0 on 2 arcs, and the metric WITH it on the "
+                      "8 abolished spent-medium arcs beside them, where the metric without holds a real "
+                      "area; a third arc, from a biculture counted by flow cytometry, is a measured 0 for "
+                      "a different reason, a count that starts at zero being no optical density. "
+                      "bound_rule says on each of those 11 arcs that the rule left no measured start to "
+                      "bound the set by. How far from 0 it was "
+                      "is on the same arc for 23 of the 76 censored arcs, as strength_bound with the "
+                      "rule that gave it: on the corpus those "
+                      "bounds put the without-side at up to 85 per cent of the with-side (2026-11-14). On "
+                      "the other 53 there is NO bound and strength_bound is empty, because the rule "
                       "bounds nothing away from zero or the set is zero from its first point; bound_rule "
                       "says which, and the matrix leaves those cells NA like the rest",
     "target_capacity": "the target's own plateau in the co-culture, where its curves reached stationary "
@@ -641,7 +672,9 @@ EDGE_ATTRIBUTES = {
                        "today. How long the organism was left to grow changes what it leaves behind, so an "
                        "arc derived from a supernatant collected in exponential phase and one from the "
                        "same pair collected in stationary phase are not the same measurement. Empty on "
-                       "every other arc, which rests on no supernatant",
+                       "an arc that rests on no supernatant, and on a merged arc that rests on more "
+                       "than one kind of comparison, which carries no collection time of its own"
+                       " (a merge of spent-medium arcs alone joins their times with \"; \")",
     "rate_stage_method": "how the monoculture stage was resampled for that number: a bootstrap of its "
                          "replicates where the stage is the median of one fit per replicate, or a "
                          "delete-one jackknife where it is one regression over all of their rows",
@@ -689,7 +722,11 @@ MERGED_ATTRIBUTES = (
                            "on a supernatant; empty as soon as one of them does not, since the merged arc "
                            "then rests on more than a supernatant and a time on it would name a collection "
                            "behind only part of it"),
-    (("method",), "the first arc's method, followed by \"merged: the median of N arcs\""),
+    # NOT the first arc's: a merged arc can rest on a co-culture AND a supernatant, and naming one of the
+    # two told the reader the other comparison made the number (fixed 2026-12-21; the page still described
+    # the rule it replaced, found in review 2026-12-22)
+    (("method",), "every member's own method sentence, each named once and joined by \" and \", followed "
+                  "by \"merged: the median of N arcs\""),
     (("coefficient",), "the median of the merged arcs' coefficients when every one has a coefficient in one "
                        "unit; otherwise as the row below"),
     (("coefficient_unit", "coefficient_sd", "coefficient_n", "coefficient_sd_from_rate_stage", "fit_r2",
@@ -1049,10 +1086,11 @@ one organism grows in the cell-free supernatant another organism left behind and
 organism in the plain medium on the same carbon source. There the organism whose supernatant it is was
 never in the vessel, so the arc is the effect of what it left: it carries no partner abundance, and the
 adjacency matrix holds no such arc, since a cell of that matrix multiplies the actor's abundance. One arc
-per carbon source, because what an organism leaves depends on what it was fed, and each arc says when the
-supernatant was taken off it, or that the study records no collection time, since how long it grew first
-changes what it leaves. An organism grown in its own supernatant gives no arc: that measures the organism
-against itself. A change says that the partner affects
+per carbon source and per recipient strain record, because what an organism leaves depends on what it was
+fed and the control is that strain's own monoculture, and each arc says when the supernatant was taken off
+it, or that no collection time could be read from the study, since how long it grew first changes what it
+leaves. A run whose donor and recipient are the same species gives no arc, even where they are two strains
+and two nodes: that measures competition within one species. A change says that the partner affects
 the species, not how: cross-feeding, competition for a nutrient, a toxin or a change of pH look the same
 here. Gause's yeasts are a case in point (Gause 1932, 1934): in mixed culture without oxygen, a yeast he
 named <i>Schizosaccharomyces kephir</i> inhibited <i>Saccharomyces cerevisiae</i> strongly, and only a
