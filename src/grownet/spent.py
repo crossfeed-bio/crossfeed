@@ -37,7 +37,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .media import alterations, base_key
+from .media import NAME_ABBREVS, alterations, base_key
 
 UNRECORDED = "unrecorded"
 
@@ -81,7 +81,10 @@ _LOWER = r"(?-i:[a-z])"
 # and widening it to any capital is what let a name swallow the next sentence. Such a name comes out as
 # "Salmonella enterica serovar", which no strain record matches, so the run is refused and named rather
 # than read wrongly.
-_ABBREVS = ("serovar", "biovar", "subsp", "substr", "spp", "str", "var", "sp", "bv", "pv")
+# ... read from `media`, which applies the same list to the same organism names in the medium key, so
+# the two rules cannot drift: the medium rule had no name-period rule at all while this one did, and two
+# donors keyed as one medium for a year's worth of abbreviated genera (found in review, 2026-12-29).
+_ABBREVS = NAME_ABBREVS
 _ABBREV = r"(?:" + "|".join(_ABBREVS) + r")"
 # What a name writes after such an abbreviation: an epithet (a lowercase word, which no sentence begins
 # with) or a designation, a token holding a digit ("MWF001", "K-12", "3_1_23", "1"). A designation also

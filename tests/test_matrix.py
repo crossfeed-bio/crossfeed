@@ -1057,6 +1057,7 @@ def test_a_self_arc_is_counted_once_whatever_it_rests_on():
     # caption print, drops it too, so the three counts partition the arcs the matrix saw (found in the
     # next round of the same review, where the file said 21 against the page's 19)
     assert count["spent_medium"] == 1, count            # the one that is not a pair with itself
+    # the two agree while no spent arc is judged absent, which is every network without --include-absent
     assert matrix.spent_medium_arcs(net) == count["spent_medium"], matrix.spent_medium_arcs(net)
 
 
@@ -1178,3 +1179,53 @@ def test_the_sidecar_marks_a_setting_the_derivation_never_read():
     ran = matrix.matrix_about(InteractionNetwork(meta={
         "settings": {"no_growth_alpha": None}, "no_growth": {"alpha": 0.05}}), "m.csv")
     assert "no_growth_alpha: null   <- the run applied 0.05" in ran
+
+
+def test_the_count_beside_the_grid_covers_every_arc_the_grid_left_out_judged_absent_ones_too():
+    """`cells` skips a spent-medium arc BEFORE it looks at status, so a judged-absent one is left out of
+    the grid too; the count that describes the exclusion filtered on `status != "absent"`, so the
+    sentence read "120 arc(s) of this network are not in this matrix" of a live `--include-absent` grid
+    that left out 146. The 26 judged-absent supernatant arcs fell between the exclusion and its own
+    description (found in review, 2026-12-29). The exclusion is the behaviour; the count follows it.
+
+    `counts()["spent_medium"]` keeps its own filter on purpose: it partitions the arcs that REACH the
+    matrix, and an arc with no strength and no censoring is in none of its parts. Two populations, and
+    each sentence says which one it means.
+    """
+    def net(*statuses):
+        return _net([{"source": "a", "target": "b", "source_name": "Aaa aaa", "target_name": "Bbb bbb",
+                      "effect": "facilitation" if st != "absent" else "none",
+                      "strength": 2.0 if st != "absent" else None, "status": st,
+                      "outcome": "quantified", "metric": "auc", "evidence": ["spent_medium"],
+                      "study_id": f"S{i}"} for i, st in enumerate(statuses)])
+
+    both = net("present", "absent", "absent")
+    assert matrix.spent_medium_arcs(both) == 3, "every arc the grid left out"
+    assert matrix.spent_medium_arcs(both, judged_absent=True) == 2
+    # ... and the grid really did leave out all three: no cell of it holds any of them
+    assert matrix.cells(both)[0] == {}, matrix.cells(both)
+    # the partition counts only the one that reaches the matrix at all
+    assert matrix.counts(both)["spent_medium"] == 1, matrix.counts(both)
+    # both sentences carry the whole number and name the judged-absent part of it
+    about = matrix.matrix_about(both, "m.csv")
+    assert "3 arc(s) of this network are not in this matrix" in about, about
+    assert "2 of them were judged no interaction and" in about, about      # the line wraps after "and"
+    import re
+
+    from grownet import matrix_image
+    svg = matrix_image.adjacency_svg(both)
+    caption = " ".join(" ".join(re.findall(r">([^<>]+)<", svg)).split())   # the caption wraps into tspans
+    assert "3 arc(s) of this network rest on a cell-free supernatant" in caption, caption
+    assert "2 of them were judged no interaction." in caption, caption
+    # the control: with none judged absent neither sentence invents the clause
+    only_present = net("present", "present")
+    assert matrix.spent_medium_arcs(only_present) == 2
+    assert matrix.spent_medium_arcs(only_present, judged_absent=True) == 0
+    assert "judged no interaction" not in matrix.matrix_about(only_present, "m.csv")
+    # a SELF arc stays out of both, whatever its status: the diagonal is its reason
+    self_absent = _net([{"source": "a", "target": "a", "source_name": "Aaa", "target_name": "Aaa",
+                         "effect": "none", "strength": None, "status": "absent",
+                         "outcome": "quantified", "metric": "auc", "evidence": ["spent_medium"],
+                         "study_id": "S1"}])
+    assert matrix.spent_medium_arcs(self_absent) == 0
+    assert matrix.spent_medium_arcs(self_absent, judged_absent=True) == 0

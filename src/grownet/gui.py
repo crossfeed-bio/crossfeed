@@ -414,8 +414,9 @@ every medium.</p>
 ><span class="track"><span class="knob"></span></span>gLV mode</button>
 <span class="muted">For the All network, every study in mGrowthDB, press Find interactions with both
 boxes empty. gLV example fills
-the boxes and settings for a package that simulates. gLV mode sets the five settings a
-package needs, the derivation among them; press it again to switch back.</span></div>
+the boxes and settings for a package that simulates. gLV mode sets the
+{spelled(len(GLV_MODE_SETTINGS))} settings a package needs, the derivation among them; press it again to
+switch back.</span></div>
 {_settings_block(settings or {}, token, job)}
 </form>{below}""", token, refresh, job)
 
@@ -1218,6 +1219,21 @@ def glv_mode_on(settings: dict) -> bool:
     return (bool(s["report_rates"]) and not s["include_dropout"] and not s.get("include_spent_medium")
             and s["metric"] == "growth_rate"
             and s["derivation"] in ("integrated", "steady"))
+
+
+# The settings gLV mode writes, named once so the count in the help, the page and the README is derived
+# from the mode itself rather than written by hand in three places: nothing asserted the word "five", so
+# a sixth setting would have left three surfaces saying five and no test would have failed (found in
+# review, 2026-12-29). `glv_mode_on` reads every one of them, and `test_glv_mode` holds both to this.
+GLV_MODE_SETTINGS = ("report_rates", "include_dropout", "include_spent_medium", "metric", "derivation")
+# ... spelled, because that is how the three surfaces say it. A count past this is a number, which reads
+# worse in a sentence but is never wrong.
+_SPELLED = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+
+
+def spelled(n: int) -> str:
+    """`n` as the word a sentence uses, or as digits past ten."""
+    return _SPELLED[n] if 0 <= n < len(_SPELLED) else str(n)
 
 
 def glv_mode(settings: dict, on: bool = True) -> dict:

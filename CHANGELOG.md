@@ -65,6 +65,22 @@ content.
   live: 460 arcs over the whole of mGrowthDB where it said 462, and 146 from SMGDB00000024 where it said
   148.
 
+- **What a reader's review of the stack found** (#377). The count beside the adjacency matrix now covers
+  every arc the grid left out. A spent-medium arc is skipped before its status is looked at, so one judged
+  to be no interaction is left out too, while the count filtered those out: the sentence said "120 arc(s)
+  of this network are not in this matrix" of a grid that left out 146, and both sentences now carry the
+  whole number and name the judged-absent part of it. An abbreviated genus no longer collapses two donors
+  into one medium: the medium key stopped at the period, so a supernatant of *E. coli* K-12 and one of
+  *E. faecalis* OG1RF were the same medium, and the two rules that decide where an organism's name ends
+  now read one list of abbreviations so they cannot drift apart again. A concentration the rules cannot
+  read is named in the report rather than dropped: such a description yields no alteration, which is also
+  what a plain medium yields, so the experiment joined the plain medium's group and was compared against
+  it with nothing saying so. The rules are not widened, because a guess at a concentration is worse than
+  no reading of one; the run names 23 experiments in 5 studies, among them a phosphate "reduced from
+  61.5 mM", "with the presence of mucin 0.25g/L" and "Added to the base medium: chitin flakes, 10 mM
+  NH4Cl". A concentration the medium's own name carries is not named. The number of settings gLV mode
+  writes is derived from the mode itself, where the help, the page and the README each said "five" by hand
+  with nothing asserting it.
 - **A fourth review round: the counts, the statistics and one false negative** (#377). A species query
   now reads the studies the species list saw holding a species as well as the studies mGrowthDB's strain
   search returns for it, because the search is missing strain-to-study associations: for 13 of the 28

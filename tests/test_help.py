@@ -892,3 +892,32 @@ def test_the_live_corpus_figures_the_help_page_quotes_are_the_ones_last_measured
     assert "bound_rule says on each of those 11 arcs" in fields
     assert "the same arc for 23 of the 76 censored arcs" in fields
     assert "On the other 53 there is NO bound" in fields
+
+
+def test_the_number_of_settings_glv_mode_writes_is_derived_and_not_written_by_hand():
+    """"The five settings a simulation needs" was hand-written in the help, the page and the README, and
+    nothing asserted or derived the word: a sixth setting would have left three surfaces saying five with
+    no test failing (found in review, 2026-12-29). The count comes from the mode itself now, and the one
+    surface that cannot interpolate -- the README -- is held to it here.
+    """
+    from pathlib import Path
+
+    from grownet import gui
+
+    # the mode really does write exactly these, which is what the count counts
+    written = {k for k, v in gui.glv_mode(dict(gui.DEFAULTS)).items() if v != gui.DEFAULTS[k]}
+    assert written == set(gui.GLV_MODE_SETTINGS), written
+    word = gui.spelled(len(gui.GLV_MODE_SETTINGS))
+    assert word == "five", "the live count today; this test is about the three surfaces agreeing with it"
+
+    page = help.render_help("tok", dict(gui.DEFAULTS), ("Aaa aaa", "Bbb bbb"))
+    assert f"It sets the\n{word} settings a simulation needs" in page or \
+        f"It sets the {word} settings a simulation needs" in page, "the help page"
+    # the page's own line interpolates it too, so neither module holds the word written out
+    for name in ("gui.py", "help.py"):
+        source = (Path(__file__).resolve().parents[1] / "src" / "grownet" / name).read_text()
+        assert "five settings" not in source, f"{name} still writes the count by hand"
+    assert "{spelled(len(GLV_MODE_SETTINGS))} settings a package needs" in \
+        (Path(__file__).resolve().parents[1] / "src" / "grownet" / "gui.py").read_text()
+    readme = Path(__file__).resolve().parents[1] / "README.md"
+    assert f"the {word} settings a simulation needs" in readme.read_text(), "the README"

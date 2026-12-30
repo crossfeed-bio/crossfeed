@@ -164,16 +164,31 @@ def cells(net: InteractionNetwork) -> tuple:
     return values, conflicts
 
 
-def spent_medium_arcs(net: InteractionNetwork) -> int:
+def spent_medium_arcs(net: InteractionNetwork, judged_absent: bool = False) -> int:
     """How many arcs of this network come from a spent-medium design, which this matrix leaves out.
+
+    EVERY one of them, judged-absent arcs included, because that is what `cells` excludes: it skips a
+    spent-medium arc before it ever looks at status. This count filtered on `status != "absent"`, so the
+    sentence beside the grid said "120 arc(s) of this network are not in this matrix" of a network whose
+    grid left out 146 -- the 26 judged-absent supernatant arcs of `--include-absent` fell between the
+    exclusion and its own description (found in review, 2026-12-29). The exclusion is the behaviour and
+    this is only its description, so the description follows it.
+
+    `judged_absent=True` returns how many of them are judged absent, which the sentences name, so a
+    reader can tell the measured arcs from the arcs judged to be no interaction.
 
     A SELF arc is not among them, whatever it rests on: it has no cell for the other reason, the diagonal
     being written there, and `counts` says so under its own name. Counting it here as well had one run
     print 21 in this file and in the picture's caption against the page's 19, of a matrix that saw 175
     arcs in all (found in review, 2026-12-22).
+
+    This is NOT `counts()["spent_medium"]`, and the two differ by exactly the judged-absent arcs. That one
+    partitions the arcs that REACH the matrix, where an arc with no value and no censoring is not a member
+    of any part; this one counts the arcs of the network the grid cannot carry. Two populations, two
+    numbers, each said in the sentence that uses it.
     """
-    return sum(1 for e in net.edges if SPENT_MEDIUM in e.evidence and e.status != "absent"
-               and e.source != e.target)
+    return sum(1 for e in net.edges if SPENT_MEDIUM in e.evidence and e.source != e.target
+               and (e.status == "absent" if judged_absent else True))
 
 
 def media(net: InteractionNetwork) -> list:
@@ -806,11 +821,14 @@ def matrix_about(net: InteractionNetwork, csv_name: str = "grownet_matrix.csv",
                     if SPENT_MEDIUM in e.evidence and len(e.evidence) > 1 and e.status != "absent")
         also = (f" {mixed} of them rest on another comparison as well, merged with this one, so the "
                 "number left out is a median of both." if mixed else "")
+        judged = spent_medium_arcs(net, judged_absent=True)
+        said = (f" {judged} of them were judged no interaction and carry no strength."
+                if judged else "")
         lines += para(f"{left_out} arc(s) of this network are not in this matrix: they compare an organism "
                       "grown in another organism's cell-free supernatant with the same organism grown in "
                       "the plain medium. The actor is not in the vessel there, so its abundance is zero, "
                       "and a cell of this matrix multiplies the actor's abundance. They are in the network "
-                      "file, with evidence spent_medium." + also)
+                      "file, with evidence spent_medium." + said + also)
     within = counts(net).get("within_one_organism")
     if within:
         # a within-genus arc has no cell of its own: the diagonal is written there, as the page says (#248)

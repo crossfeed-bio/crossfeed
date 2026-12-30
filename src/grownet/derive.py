@@ -244,6 +244,25 @@ def _batch_only(exps, include_non_batch: bool, skipped, metric: str = "auc") -> 
     return kept
 
 
+def _note_unread_amounts(exps, skipped) -> None:
+    """Name every experiment whose description states a concentration this run read no alteration from.
+
+    Such a description gave an empty set of alterations, which is also what a plain medium gives, so the
+    experiment joined the plain medium's group and was compared against it with nothing saying so (#362,
+    where a bracket between the amount and the compound did it). The rules are not widened here: a guess
+    at a concentration is worse than no reading of it. The run says what it could not read instead, and
+    the experiment is still used, so this is a note in the report and not a skip (asked for in review,
+    2026-12-29).
+    """
+    for exp in exps or ():
+        amount = media_rules.unread_amount(exp)
+        if amount:
+            skipped.append((exp.get("name", "") or _exp_id(exp),
+                            f"its description states {amount} and this run read no change to the medium "
+                            "from it, so it was grouped with the plain medium. Check the description "
+                            "against the group this arc rests on"))
+
+
 def select_experiments(exps, selection, skipped, before=None, study_id="") -> list:
     """The experiments a selection asks for, with the monocultures a kept comparison needs.
 
@@ -254,6 +273,7 @@ def select_experiments(exps, selection, skipped, before=None, study_id="") -> li
 
     An empty selection keeps everything.
     """
+    _note_unread_amounts(exps, skipped)
     if selecting.empty(selection):
         return list(exps)
     kept = [e for e in exps if selecting.matches(e, selection)]

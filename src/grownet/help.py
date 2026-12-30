@@ -995,6 +995,11 @@ def _help_body(token: str, defaults: dict, example: tuple, job: str = "") -> str
     qa = "".join(f"<dt>{_e(q)}</dt><dd>{a.replace('__TOKEN__', t)}</dd>" for q, a in QA)
     cli_only = "".join(f"<li><code>{_e(k)}</code>: {_e(v)}</li>" for k, v in CLI_ONLY.items())
     pair = " and ".join(example)
+    # gLV mode writes these, and the count below is derived from the mode itself rather than written
+    # by hand: nothing asserted the word "five" in any of the three places that said it (found in
+    # review, 2026-12-29). A local import because `gui` imports this module.
+    from .gui import GLV_MODE_SETTINGS, spelled
+
     return f"""<h2 class="page">Help <span class="version">{NAME} {_e(__version__)}</span></h2>
 <ol class="toc">{toc}</ol>
 
@@ -1307,8 +1312,8 @@ than a level the culture held.</li>
 columns name both estimators, in the network's meta, and in the report, which names every curve that gave
 no capacity and why. Each arc also carries <code>partner_abundance</code>: the actor's abundance in the
 co-cultures, averaged over the window in which the target's growth rate was fitted.</p>
-<p><strong>Start with the gLV mode button</strong>, beside gLV example. It sets the five settings a
-simulation needs and leaves them in sight in Advanced settings:</p>
+<p><strong>Start with the gLV mode button</strong>, beside gLV example. It sets the
+{spelled(len(GLV_MODE_SETTINGS))} settings a simulation needs and leaves them in sight in Advanced settings:</p>
 <ul>
 <li><strong>Report growth rates</strong> on, since a simulation needs a rate per organism;</li>
 <li><strong>Include drop-out communities</strong> off, since a drop-out arc compares a community with

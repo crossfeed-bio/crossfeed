@@ -57,6 +57,21 @@ _STOP = {"wc", "medium", "media", "broth", "the", "a", "an"}
 _COMPOUND = r"(?P<compound>[a-z0-9][a-z0-9 \-()/'.%µμ]*?)"
 # a compound ends at a sentence end (not a decimal point), a comma, or a word that starts what follows
 _END = r"(?=\.(?!\d)|[;,]|\bfor\b|\bas\b|\bin\b|\bstarting\b|\busing\b|\bused\b|\binstead\b|$)"
+
+# The abbreviations an organism's name writes before a period, which `spent.py` reads from here so the
+# two rules about one kind of name cannot drift: the donor pattern was given a name-period rule in an
+# earlier round and this module's spent-medium rule was not, so "supernatant of E. coli K-12" and
+# "supernatant of E. faecalis OG1RF" both keyed as "+supernatant of e", making two donors one medium on
+# the field this rule exists to make identity-bearing (found in review, 2026-12-29).
+NAME_ABBREVS = ("serovar", "biovar", "subsp", "substr", "spp", "str", "var", "sp", "bv", "pv")
+# A period INSIDE a name, on text this module has already casefolded, so the capital that starts a
+# sentence is gone and cannot be the signal `spent.DONOR` uses. What is left says it just as well: the
+# period follows a single letter (an abbreviated genus, "e. coli") or one of the abbreviations above
+# ("subsp. infantis"). A whole word before it ends a sentence ("of bacteroides. cells were washed").
+_IN_NAME_DOT = (r"(?:(?<=\b[a-z]\.)"
+                + "".join(rf"|(?<=\b{word}\.)" for word in NAME_ABBREVS) + r")")
+# `_END`, blocked at such a period: everything else about where a compound ends is unchanged.
+_END_NAME = _END.replace(r"\.(?!\d)", r"\.(?!\d)(?!" + _IN_NAME_DOT + r")", 1)
 _UNIT = r"(?:mm|mmol|g/l|g l-1|mg/l|mg/ml|%|um|µm|μm)"
 _AMOUNT_TEXT = r"\d+(?:\.\d+)?\s*" + _UNIT + r"\s+(?:of\s+)?"
 _AMOUNT = r"(?P<amount>" + _AMOUNT_TEXT + ")"
@@ -89,8 +104,14 @@ ADDED = [
     # the words vary by study: SMGDB00000022 writes "spent medium of", SMGDB00000023 the same, and with
     # "supernatant of" alone all 83 of its spent runs reduced to the plain medium's own key, so one
     # donor's and ten donors' supernatants were one medium (found in review, 2026-12-21)
+    # ... and the donor's name may carry a period: an abbreviated genus. `[^.;]+?` stopped at it, so
+    # "supernatant of E. coli K-12" and "supernatant of E. faecalis OG1RF" BOTH keyed as
+    # "+supernatant of e" -- two donors, one medium, on the field this rule exists to make
+    # identity-bearing. `spent.DONOR` had already been given this rule by an earlier round and this
+    # pattern had not, so the two were out of step (found in review, 2026-12-29). A period inside a name
+    # is one followed by a lowercase letter, which the end of a sentence is not.
     re.compile(r"\b(?P<compound>(?:supernatant|spent medi(?:um|a)|conditioned medi(?:um|a)|culture "
-               r"filtrate) of\s+[^.;]+?)" + _END),
+               r"filtrate) of\s+(?:[^.;]|\." + _IN_NAME_DOT + r")+?)" + _END_NAME),
 ]
 REMOVED = [
     re.compile(r"\bwithout (?:initial |added |additional )?" + _COMPOUND + r"(?=\bplus\b|" + _END[3:]),
@@ -212,6 +233,50 @@ NAME_ALIASES = {
     # 7, 9, 11 and 16 give the full name. This entry is what scores SMGDB00000005's A8 control chemostat.
     "wilkins chalgren": "wilkins chalgren anaerobe broth",
 }
+
+
+def unread_amount(exp: dict) -> str:
+    """The concentration an experiment's description states where this module read NO alteration at all,
+    or "" when there is nothing of the kind.
+
+    A description the rules cannot read yields an empty tuple, and an empty tuple is also what a plain
+    medium yields, so an unreadable one was indistinguishable from a medium with nothing added: the
+    experiment then joined the plain medium's group and was compared against it. That is how
+    SMGDB00000023 and SMGDB00000024 sat for a release (#362), and nothing said so -- a bracket between
+    the amount and the compound ("1% (see Methods) lactose", "0.5% [w/v] glucose") is enough.
+
+    The rules are NOT widened to swallow such a description, because a guess at a concentration is worse
+    than no reading of it. The run says instead that it could not read this one, naming the experiment,
+    so a reader of the report can see what the grouping rested on (asked for in review, 2026-12-29).
+
+    Only a description the rules read NOTHING from, which is the condition that puts the experiment in
+    the plain medium's group. An experiment whose description states two changes and whose rules read one
+    is not named here: it has a key of its own and does not join that group, so it is not this bug. Live,
+    this names 23 experiments in 5 studies, among them "0% linoleic acid", a phosphate "reduced from 61.5
+    mM", "with the presence of mucin 0.25g/L", "+ 0.1% (w/v) dextran alginate" and "Added to the base
+    medium: chitin flakes, 10 mM NH4Cl" (measured 2026-12-29).
+    """
+    description = " ".join((exp.get("description") or "").casefold().split())
+    if not description or alterations(exp):
+        return ""
+    # `(?!\w)` and not `\b`: "%" is not a word character, so a word boundary after it never matches and
+    # "1% (see Methods) lactose" -- the very description this exists for -- went unnamed.
+    base = base_key(exp)
+    # ... unless the base medium's OWN name carries that number, in which case the description is
+    # restating the medium and nothing was lost. Without this the note fired on 29 runs of
+    # SMGDB00000015 whose medium is "Modified 10% BHI" and whose description says "modified 10% BHI",
+    # which would have taught a reader to skip the section that holds the 27 real ones (measured live,
+    # 2026-12-29). What is left is the class this exists for: SMGDB00000031's "Added to the base medium:
+    # chitin flakes, 10 mM NH4Cl", a phrasing no rule reads, and SMGDB00000021's phosphate "reduced from
+    # 61.5 mM".
+    # EVERY amount the description states, not the first: "modified 10% BHI with 5 mM acetate added to
+    # the base medium" states one the medium names and one it does not, and stopping at the first said
+    # nothing about the second.
+    for found in re.finditer(r"\d+(?:\.\d+)?\s*" + _UNIT + r"(?!\w)", description):
+        number = re.match(r"\d+(?:\.\d+)?", found.group(0)).group(0)
+        if not re.search(rf"(?<!\d){re.escape(number)}(?!\d)", base):
+            return found.group(0)
+    return ""
 
 
 def _alias_words(words: list) -> tuple:

@@ -635,8 +635,10 @@ def adjacency_svg(net: InteractionNetwork, absent: InteractionNetwork | None = N
     # of a 120-arc study drawn as no-cell needs the reason beside the picture (found in review, 2026-12-22)
     from .matrix import spent_medium_arcs
     left_out = spent_medium_arcs(net)
+    judged = spent_medium_arcs(net, judged_absent=True)
     note = (f" {left_out} arc(s) of this network rest on a cell-free supernatant and have no cell here, "
             "since a cell multiplies the actor's abundance and that organism was never in the vessel."
+            + (f" {judged} of them were judged no interaction." if judged else "")
             if left_out else "")
     return svg(names, grid, "Adjacency matrix",
                "Each cell is the log2 effect of the column organism on the row organism; hover a cell for "
