@@ -151,7 +151,7 @@ def test_a_check_that_could_not_run_is_not_reported_as_a_broken_property(tmp_pat
     """Found in review: an mGrowthDB outage made the check raise, exit 1, and open an issue saying arcs broke
     a property while naming none. It now exits 2, says it could not run, and tells the workflow."""
     import live_check
-    monkeypatch.setattr(live_check, "check_published", lambda out: ([], "All"))
+    monkeypatch.setattr(live_check, "check_published", lambda out: ([], "All", []))
     monkeypatch.setattr(live_check, "check_glv_mode",
                         lambda: (_ for _ in ()).throw(RuntimeError("mGrowthDB could not be read")))
     output = tmp_path / "gh_output"
@@ -165,7 +165,7 @@ def test_a_check_that_could_not_run_is_not_reported_as_a_broken_property(tmp_pat
     output.write_text("")
     assert live_check.main(str(tmp_path)) == 1 and "outcome=violation" in output.read_text()
     # and a real violation is still a violation
-    monkeypatch.setattr(live_check, "check_published", lambda out: (["All: weight 0.5 is not |strength|"], "All"))
+    monkeypatch.setattr(live_check, "check_published", lambda out: (["All: weight 0.5 is not |strength|"], "All", []))
     monkeypatch.setattr(live_check, "check_glv_mode", lambda: ([], "gLV"))
     output.write_text("")
     assert live_check.main(str(tmp_path)) == 1 and "outcome=violation" in output.read_text()
@@ -252,7 +252,7 @@ def test_mgrowthdb_errors_in_the_glv_study_mean_could_not_run(tmp_path, monkeypa
     from grownet import gui
     monkeypatch.setattr(gui, "run_query", lambda *a, **k: {"network": _net([_quantified()]),
                                                             "errors": ["S2: HTTP 503"]})
-    monkeypatch.setattr(live_check, "check_published", lambda out: ([], "All"))
+    monkeypatch.setattr(live_check, "check_published", lambda out: ([], "All", []))
     assert live_check.main(str(tmp_path)) == 2
 
 
@@ -269,7 +269,7 @@ def test_a_broken_older_file_is_named_as_that_file(tmp_path, monkeypatch):
     out = tmp_path / "out"
     assert publish_all.main(str(out), None, previous=lambda: None) == 0
     (out / "all_result.json").write_text("{truncated")
-    problems, what = live_check.check_published(str(out))
+    problems, what, _unread = live_check.check_published(str(out))
     assert any(p.startswith("all_result.json: could not be read") for p in problems), problems
     assert what.startswith("All:"), "the current file was still checked"
     # a file that parses but is malformed, which is what a bug in the legacy strip would write: `"nodes":
@@ -279,14 +279,14 @@ def test_a_broken_older_file_is_named_as_that_file(tmp_path, monkeypatch):
     good["network"]["schema"] = "grownet.interaction_network/v3"
     # a network that is not there at all is named as that file too, which the edges probe is for
     (out / "all_result.json").write_text(json.dumps({**good, "network": None}))
-    problems, what = live_check.check_published(str(out))
+    problems, what, _unread = live_check.check_published(str(out))
     assert any(p.startswith("all_result.json: could not be read") for p in problems), problems
     assert what.startswith("All:")
     for key in ("nodes", "studies"):
         broken = json.loads(json.dumps(good))
         broken["network"][key] = None
         (out / "all_result.json").write_text(json.dumps(broken))
-        problems, what = live_check.check_published(str(out))
+        problems, what, _unread = live_check.check_published(str(out))
         assert f"all_result.json: invalid: {key} must be a list of objects" in problems, problems
         assert what.startswith("All:"), "the current file was still checked"
 
@@ -304,7 +304,7 @@ def test_an_older_file_that_was_not_written_is_named(tmp_path, monkeypatch):
     out = tmp_path / "out"
     assert publish_all.main(str(out), None, previous=lambda: None) == 0
     (out / "all_result.json").unlink()
-    problems, _ = live_check.check_published(str(out))
+    problems, _what, _unread = live_check.check_published(str(out))
     assert any(p.startswith("all_result.json: not written, so copies reading grownet.interaction_network/v3")
                for p in problems), problems
 
@@ -663,7 +663,7 @@ def test_every_older_file_is_checked(tmp_path, monkeypatch):
         path = out / publish_all.file_for(schema)
         kept = path.read_text(encoding="utf-8")
         path.unlink()
-        problems, _ = live_check.check_published(str(out))
+        problems, _what, _unread = live_check.check_published(str(out))
         assert any(p.startswith(f"{path.name}: not written") for p in problems), (schema, problems)
         path.write_text(kept, encoding="utf-8")
     assert live_check.check_published(str(out))[0] == []
@@ -757,14 +757,61 @@ def test_the_published_check_excuses_sparse_curves_after_reading_them(tmp_path, 
     four, six = [1e5, 2e5, 4e5, 8e5], [1e5, 2e5, 4e5, 8e5, 1.6e6, 3.2e6]
 
     def check(load):
-        found, what = live_check.check_published(str(out), load=load)
-        return found, what
+        found, what, unread = live_check.check_published(str(out), load=load)
+        return found, what, unread
     def lacks(problems):   # the obligate arc's other gaps share the line: "missing p_value, partner_abundance, ..."
         return any("missing" in p and "partner_abundance" in p for p in problems)
-    dense, _ = check(lambda x: [_rep("1", **{source: six, target: six})])
-    assert lacks(dense)
-    found, what = check(lambda x: [_rep("1", **{source: six, target: four})])
+    dense, _, unread = check(lambda x: [_rep("1", **{source: six, target: six})])
+    assert lacks(dense) and unread == []
+    found, what, unread = check(lambda x: [_rep("1", **{source: six, target: four})])
     assert not lacks(found) and "no partner_abundance on 1 arc(s) whose target curves are too sparse" in what
-    gone, _ = check(lambda x: (_ for _ in ()).throw(RuntimeError("HTTP 503")))
-    assert lacks(gone)
-    assert any("could not be read back" in p and "HTTP 503" in p for p in gone)
+    assert unread == []
+    # ... and when mGrowthDB will not serve them the arc is NOT a violation: this check cannot tell, and
+    # says so. It was reported as a broken property, and so was its unexcused missing field, so an outage
+    # exited 1 and the workflow opened an issue saying an arc broke a property -- on a path that runs
+    # daily, since every published All since 12-17 has arcs with no partner abundance (found in review,
+    # 2026-12-29)
+    gone, _, unread = check(lambda x: (_ for _ in ()).throw(RuntimeError("HTTP 503")))
+    assert not lacks(gone), gone
+    assert not any("could not be read back" in p for p in gone), "not a violation"
+    assert any("could not be read back" in c and "HTTP 503" in c for c in unread), unread
+    assert any("whether it may lack a partner abundance is unchecked" in c for c in unread), unread
+
+
+def test_an_mgrowthdb_outage_on_the_published_file_is_could_not_run_and_not_a_violation(tmp_path,
+                                                                                        monkeypatch):
+    """`main`, not `check_published`: the outcome the workflow reads is what words the issue.
+
+    An arc whose curves mGrowthDB would not serve went into `problems` twice over -- once named, and once
+    as its own unexcused missing partner abundance -- so an outage exited 1 and had the workflow open an
+    issue saying an arc broke a property, naming arcs that are probably fine. `main` already avoids that
+    confusion for the study it reads live; this is the same thing on the path that runs daily, since every
+    published All since 12-17 has had arcs with no partner abundance (found in review, 2026-12-29).
+    """
+    import live_check
+    output = tmp_path / "gh-output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr(live_check, "check_glv_mode", lambda: ([], "gLV mode: 1 arcs"))
+    output.write_text("")
+    monkeypatch.setattr(live_check, "check_published",
+                        lambda out: ([], "All: 2 arcs", ["All: a -> b: its curves could not be read back "
+                                                        "to see whether they are too sparse for a rate "
+                                                        "window, so whether it may lack a partner "
+                                                        "abundance is unchecked: HTTP 503"]))
+    assert live_check.main(str(tmp_path)) == 2, "could not run, not a violation"
+    assert "outcome=error" in output.read_text()
+
+    # ... and a real violation beside an outage is still a violation: the properties that WERE checked
+    # broke, and that is the louder fact
+    output.write_text("")
+    monkeypatch.setattr(live_check, "check_published",
+                        lambda out: (["All: weight 0.5 is not |strength|"], "All: 2 arcs",
+                                     ["All: a -> b: its curves could not be read back: HTTP 503"]))
+    assert live_check.main(str(tmp_path)) == 1
+    assert "outcome=violation" in output.read_text()
+
+    # ... and with nothing unread and nothing broken it is still plain ok
+    output.write_text("")
+    monkeypatch.setattr(live_check, "check_published", lambda out: ([], "All: 2 arcs", []))
+    assert live_check.main(str(tmp_path)) == 0
+    assert "outcome=ok" in output.read_text()

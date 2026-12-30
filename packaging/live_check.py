@@ -262,17 +262,31 @@ def network_problems(net, label: str, k=None, sparse=frozenset()) -> list:
 
 
 def check_published(out_dir: str, load=None) -> tuple:
-    """(problems, what was checked) for the file the workflow just wrote. `load(experiment_id)` reads an
-    experiment's replicates, from mGrowthDB unless given, and only for arcs that lack a partner abundance."""
+    """(problems, what was checked, what could not be checked) for the file the workflow just wrote.
+    `load(experiment_id)` reads an experiment's replicates, from mGrowthDB unless given, and only for arcs
+    that lack a partner abundance.
+
+    The third part exists because an arc whose curves mGrowthDB would not serve is NOT a broken property.
+    Those arcs went into `problems`, so an outage made this exit 1 and the workflow open an issue saying an
+    arc broke a property -- the very confusion `main` already avoids for the study it reads live, and now
+    on a path that runs daily, since every published All since 12-17 has had arcs with no partner
+    abundance (found in review, 2026-12-29). `main` reports them as could-not-run instead.
+    """
     payload = json.loads((Path(out_dir) / FILE).read_text(encoding="utf-8"))
     result = from_payload(payload)
     net = result["network"]
     sparse, unread = set(), {}
     if any(_needs_partner_abundance(e) and e.partner_abundance is None for e in net.edges):
         sparse, unread = sparse_arcs(net, load or _live_loader())
-    problems = network_problems(net, "All", sparse=sparse)
-    problems += [f"All: {s} -> {t}: its curves could not be read back to see whether they are too sparse "
-                 f"for a rate window: {why}" for (s, t, _), why in unread.items()]
+    # an arc whose curves could not be read is excused from the violation AND reported as could-not-run:
+    # leaving it in `problems` was the whole bug, since an unexcused missing partner abundance is itself a
+    # violation, so an outage exited 1 either way and the workflow opened an issue saying an arc broke a
+    # property. This check cannot tell whether such an arc is excused, and says so rather than guessing in
+    # either direction (found in review, 2026-12-29).
+    problems = network_problems(net, "All", sparse=sparse | set(unread))
+    could_not = [f"All: {s} -> {t}: its curves could not be read back to see whether they are too sparse "
+                 f"for a rate window, so whether it may lack a partner abundance is unchecked: {why}"
+                 for (s, t, _), why in unread.items()]
     # whether the copy that reads it would serve it: a file every copy refuses (another format, no time it
     # was derived at, another derivation) passed every check here while every copy derived All live, the
     # load the file exists to prevent (found in review)
@@ -330,7 +344,7 @@ def check_published(out_dir: str, load=None) -> tuple:
     return problems, (f"All: {len(net.edges)} arcs" + (f", {len(absent.edges)} below the threshold" if absent else "")
                       + (f"; no partner_abundance on {len(sparse)} arc(s) whose target curves are too sparse "
                          "for a rate window, read back from mGrowthDB" if sparse else "")
-                      + coverage_note(net, absent, k=(net.meta.get("absence") or {}).get("k")))
+                      + coverage_note(net, absent, k=(net.meta.get("absence") or {}).get("k"))), could_not
 
 
 def _older_part(name: str, schema: str, part: str, doc, current, manifest: dict) -> list:
@@ -387,9 +401,11 @@ def main(out_dir: str = "out") -> int:
     # the published file is local and was just written: one grownet cannot read IS a broken property (every
     # copy's fetch would refuse it), never "could not run" (found in review)
     try:
-        found, what = check_published(out_dir)
+        found, what, unread = check_published(out_dir)
         problems += found
         checked.append(what)
+        # an arc whose curves mGrowthDB would not serve is an outage, not a broken property
+        could_not += unread
     except Exception as e:         # noqa: BLE001 - an unreadable published file is a violation
         problems.append(f"All: the published file could not be read: {type(e).__name__}: {e}")
     # the gLV-mode study is read from mGrowthDB, so a failure there is an outage or a crash: could not run
