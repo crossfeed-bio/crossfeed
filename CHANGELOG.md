@@ -20,6 +20,22 @@ content.
 
 ### Added
 
+- **The About page says what this release brings, and two more limitations are named** (#377). The page's
+  "Next release" list, empty since 0.6.0 went out, now carries this release in the words a user of the page
+  reads: the spent-medium evidence type and its setting, `evidence` becoming a list, the collection time of
+  a supernatant, what the older published files hold, a whole-culture optical density read as a ratio, a
+  stated carbon source telling two media apart, and what the surfaces now say. The release check still
+  refuses a tag while that list is not empty, so its lines move under the version at release.
+  `docs/LIMITATIONS.md` gains two entries, each measured live on 2026-12-31. Entry 9, what a spent-medium
+  arc is about: the donor is absent from the vessel, so the comparison measures what it left behind, and
+  the one ordered pair the corpus measures both ways reads as no interaction from the drop-out community
+  and as inhibition from four of the five supernatants, with facilitation from the fifth. None of the 146
+  spent-medium arcs carries a partner abundance, where 33 of the 124 biculture arcs do, so the design
+  yields no gLV coefficient, and all 146 come from one study. Entry 10, whether any chemostat design in
+  the corpus determines a gLV row: `--derivation steady` returns 0 nodes and 0 arcs over all 34 studies,
+  one community sits at an unperturbed steady state and determines no row alone, and the runs set aside
+  are counted by what each lacks.
+
 - **A second review round, and what it found** (#377). The published JSON Schema now says which form of
   `evidence` belongs to which format id, in draft-07 `if`/`then` on the document's own id, so a `/v7` file
   holding the older single value is refused by the schema downstream tools validate against and not only

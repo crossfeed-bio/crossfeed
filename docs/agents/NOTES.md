@@ -15,6 +15,26 @@ Rules for this file:
 
 ## Current state
 
+- 2026-12-31: **the About page's "Next release" list is written, and LIMITATIONS has entries 9 and 10**
+  (#377). `help.NEXT` was `()` at the stack tip, so nothing said what this release brings; it now holds
+  eight lines, each with the pull request it describes in the comment above it, so the release pull request
+  can drop the line of anything that did not merge (RELEASING.md step 1). The release check refuses a tag
+  while NEXT is not empty, which is the mechanism that moves those lines under the version.
+  **The two limitations, both measured live on 2026-12-31 and worth knowing when reading an arc.** Entry 9:
+  a spent-medium arc is about the supernatant, not the donor, and the one ordered pair the corpus measures
+  both ways disagrees across designs AND across carbon sources (no interaction from the drop-out community
+  at strength 0.1364 and q 0.272; from the five supernatants -6.64, -6.59, -4.23, -0.94 and +1.04, the
+  facilitation carrying the lowest q of the five). None of the 146 spent-medium arcs carries a
+  `partner_abundance` against 33 of 124 biculture arcs, so the design yields no gLV coefficient, and all
+  146 come from SMGDB00000024 alone. Entry 10: `--derivation steady` returns 0 nodes and 0 arcs over all
+  34 studies; one community is at an unperturbed steady state (SMGDB00000005, D 0.04 per h,
+  Wilkins-Chalgren, 3 organisms) and determines no row alone, and of the runs set aside 8 record no
+  dilution rate, 8 do not record whether their end was perturbed, 7 hold no usable per-strain series and 5
+  name no organism their study's records match.
+  **Found while measuring, not fixed:** of the amount notes `media.unread_amount` puts in the report, four
+  name a stated zero ("0%"). A stated zero means nothing was added, which is the plain medium, so grouping
+  that run with the plain medium is right and the note asks a reader to check what is already correct.
+
 - 2026-12-22: **an eighth round: the arithmetic was right and the accounting of it was not.** All 146
   spent-medium arcs of the one spent-media study were rebuilt from the raw curves with numpy (strength,
   sd, se, outcome, both metrics, the bound, the window) and matched to the last digit, as did every

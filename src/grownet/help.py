@@ -33,7 +33,36 @@ ABOUT = (f"{NAME} was built by Karoline Faust (KU Leuven) and Craig Heilmann (Sy
 # Each line names, in the comment above it, the pull request(s) it describes, so the release pull request can
 # drop the line of any that did not merge before tagging (RELEASING.md step 1). Numbers stay in these
 # comments, never in the strings: the page is read by users.
-NEXT = ()
+NEXT = (
+    # #358, with its reader (#356), its comparison (#357) and its setting (#360)
+    "Interactions are derived from spent-medium experiments too, where one organism grows in the cell-free "
+    "supernatant of another: a third kind of evidence beside the biculture and the drop-out comparisons. It "
+    "is on by default, and Advanced settings and --no-spent-medium turn it off.",
+    # #367, merged to the format id by #374
+    "An arc merged from several designs lists every kind of evidence it rests on, where it named one "
+    "before, so a pair measured both as a biculture and in a spent medium says so. The network format "
+    "moves to /v7 for it.",
+    # #359, the new arc field
+    "A spent-medium arc says when the supernatant it rests on was taken off the organism that made it, in "
+    "the study's own words, or that the study does not record it, which is every study mGrowthDB holds "
+    "today.",
+    # #359, what the older published files hold
+    "The daily All network is still published in every format from /v3 on, and the older files leave out "
+    "the arcs their readers cannot name, so an installed copy of an earlier version is served what it was "
+    "served before and gains the spent-medium arcs when it upgrades.",
+    # #357
+    "A spent-medium comparison may rest on a whole-culture optical density, read as a ratio between the two "
+    "sides and never as an abundance. The technique on the arc says which measurement it was.",
+    # #355
+    "A stated carbon source tells two media apart, so a study that grows its organisms on several sugars in "
+    "one base medium is read as several media rather than as one.",
+    # #377, the counts and the surfaces
+    "The count beside the adjacency matrix covers every arc the grid leaves out, and says how many of them "
+    "were judged no interaction. The table of what an arc's fields mean describes the spent-medium arcs it "
+    "covers, where it defined them by a co-culture alone.",
+    # #375, merged by #376
+    "The help, the page and the command line say what gLV mode changes and which format id the files carry.",
+)
 
 # What changed in each release, a few lines each, newest first (Karoline, 2026-10-04: "a small log of what
 # happened in each new release"). The changelog in the repository is the full record; this is the summary a
