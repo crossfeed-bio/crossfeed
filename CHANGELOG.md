@@ -8,6 +8,17 @@ content.
 
 ### Fixed
 
+- **An mGrowthDB outage no longer opens an issue saying an arc broke a property** (#353). The live check
+  reads an arc's curves back when that arc carries no partner abundance, to see whether they are too
+  sparse for a rate window to be fitted in them at all. An arc whose curves mGrowthDB would not serve was
+  reported as a violation, twice over: once as unreadable, and once as its own unexcused missing field.
+  An outage therefore exited 1 and had the daily workflow open an issue saying an arc broke a property,
+  naming arcs that are probably fine, which is the confusion the check already avoids for the study it
+  reads live. The condition is permanently true now, since every published All since 2026-12-17 holds
+  arcs with no partner abundance, so this runs every day. Such an arc is reported as something the check
+  could not run, which makes the outcome "error" rather than "violation", and it is excused from the
+  violation as well: the check cannot tell whether it needs the field, and saying so beats guessing in
+  either direction. A real violation beside an outage is still a violation.
 - **One unreachable read of the published artifact no longer costs a day of freshness** (#275, instance
   in #333). The daily All publish reads the artifact it would replace, so that a derivation which
   collapsed is refused, and it fails closed when that read does not succeed. It read once: on 2026-11-08
