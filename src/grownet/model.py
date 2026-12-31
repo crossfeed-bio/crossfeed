@@ -67,6 +67,28 @@ PREVIOUS_SCHEMAS = ("grownet.interaction_network/v6", "grownet.interaction_netwo
                     "grownet.interaction_network/v2", "grownet.interaction_network/v1",
                     "grownet.interaction_network/v0")
 KNOWN_SCHEMAS = (SCHEMA, *PREVIOUS_SCHEMAS)
+# The id at which `evidence` became a list of every kind an arc rests on, where it was one value (#367).
+EVIDENCE_LIST_FROM = 7
+
+
+def holds_one_evidence(schema_id: str) -> bool:
+    """Whether a document of this id holds ONE `evidence` value rather than the list /v7 made it.
+
+    One place for the rule, because three answers hang on it: which form `validate_document` demands,
+    which form the published schema demands of a document of that id, and which form `publish_all` writes
+    into the file for an older format's readers. Written as a property of the id, not as "every id but the
+    current one": that spelling meant the next move of the format would have called every /v7 document
+    invalid and published a /v7 file with a bare string in it (both found in review, 2026-12-21).
+
+    An id this cannot read raises rather than guessing: a guess here writes a file that every reader of
+    that id refuses, and the convention is `/v<integer>` everywhere.
+    """
+    try:
+        return int(schema_id.rsplit("/v", 1)[1]) < EVIDENCE_LIST_FROM
+    except (IndexError, ValueError):
+        raise ValueError(f"{schema_id!r} does not end in /v<integer>, so which form of `evidence` it "
+                         "declares cannot be told; every id in KNOWN_SCHEMAS has to follow that shape") \
+            from None
 EFFECTS = ("facilitation", "inhibition", "neutral")
 # what an edge was derived from: a mono versus bi-culture comparison (a direct interaction), or a full
 # versus drop-out community comparison (not necessarily direct: strictly a hyper-arc, kept as an arc), a

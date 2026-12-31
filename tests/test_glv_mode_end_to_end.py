@@ -72,12 +72,18 @@ class TimeCourseClient:
     study_id = "SMGDB00000001"
 
     def get_study(self, study_id):
+        # ONE study, as the docstring says: it used to answer every id with the same experiments, so the
+        # species-list crawl saw all 500 ids holding its strains while its own `search` named one, and a
+        # species query that reads the studies the crawl saw read 500 of them (found in review,
+        # 2026-12-22). A fake whose two answers disagree tests nothing about either.
+        if study_id != self.study_id:
+            return {"id": study_id, "experiments": []}
         return {"id": study_id, "name": "simulated study", "url": "http://example/study",
                 "uploadedAt": "2025-06-26T13:03:03+00:00", "publishedAt": "2025-06-29T10:25:52+00:00",
                 "experiments": [{"id": e["id"]} for e in EXPERIMENTS]}
 
     def study_experiments(self, study_id):
-        return EXPERIMENTS
+        return EXPERIMENTS if study_id == self.study_id else []
 
     def get_experiment(self, experiment_id):
         return next(e for e in EXPERIMENTS if e["id"] == experiment_id)

@@ -215,9 +215,80 @@ needs settling: it is the measurement.
 
 **Blocks.** Nothing.
 
+## 9. What a spent-medium arc is about
+
+**Not known.** Whether the effect measured in a cell-free supernatant is the effect its donor would have
+on the recipient in a shared vessel. The donor is absent. What the recipient meets is what the donor left
+in the medium up to the moment the supernatant was taken off it, with nothing consuming or excreting after
+that, while a live partner keeps doing both. So the comparison measures the spent medium, and the organism
+that made it only through what it left.
+
+The live corpus shows how far the two can part. One ordered pair is measured both ways, of the 26 pairs
+that carry a spent-medium arc against the 291 the other designs cover: *Bacteroides thetaiotaomicron* on
+*Escherichia coli* K-12 MG1655 is **no interaction** from the drop-out community (strength 0.1364, q 0.272,
+by qPCR in mZMB with lactose) and **inhibition** from the supernatant on four of the five carbon sources
+the donor was grown on (-6.64 at q 0.060, -6.59 at q 0.284, -4.23 at q 0.041, -0.94 at q 0.251), with
+facilitation on the fifth (+1.04 at q 0.034, the lowest q of the five). The sugar the donor ate changes the
+sign of the arc.
+
+A second limit is structural. A gLV coefficient is defined against the partner's abundance, and a
+supernatant has none to divide by: no organism of the donor is in the vessel. None of the 146
+spent-medium arcs of the All network carries a `partner_abundance`, where 33 of its 124 biculture arcs do,
+so a spent-medium arc does not become a coefficient. gLV mode reads co-cultures through the integrated
+form and never rests a row on one.
+
+And the evidence type rests on one study. All 146 arcs come from SMGDB00000024: 26 ordered pairs over 3
+donors and 10 recipients, one arc per carbon source rather than one merged arc per pair, every one
+measured as a whole-culture optical density and read as an area under the curve. 136 are quantified, 8
+abolished and 2 obligate, and 26 fall below the absence threshold (measured 2026-12-31).
+
+**Published instead.** `evidence` carries `spent_medium`, beside any other design the same arc rests on.
+`technique` says the measurement was a culture-level optical density, which is a ratio between the two
+sides and not an abundance. `collection_time` says when the supernatant was taken off its maker, in the
+study's own words, and reads `unrecorded` on all 146 arcs because no study in mGrowthDB records it. The
+count beside the adjacency matrix says how many spent-medium arcs the grid leaves out and how many of
+those were judged no interaction, and the help's table of what an arc's fields mean describes a
+supernatant comparison rather than a co-culture alone.
+
+**What would settle it.** A study that measures the same pair both ways, in co-culture and in the donor's
+supernatant, and records when the supernatant was taken. The corpus holds one such pair today and the two
+designs disagree on it, which is a finding and not a sample.
+
+**Blocks.** Nothing a co-culture arc does not. It rules this design out as a source of gLV coefficients,
+which gLV mode already avoids by reading co-cultures.
+
+## 10. Whether any chemostat design in the corpus determines a gLV row
+
+**Not known from the corpus, and the derivation says so rather than fitting it.** The steady-state
+derivation solves, for each organism, one steady-state equation per member present. An organism's row has
+one unknown for its own limitation and one for each partner it met at a steady state, so it needs at
+least that many communities holding it, at one medium and one dilution rate: its monoculture and a pair
+with each partner, or the monocultures and every community missing one member.
+
+Derived live over all 34 studies on 2026-12-31, `--derivation steady` returns **0 nodes and 0 arcs**. One
+community in the corpus sits at an unperturbed steady state, in SMGDB00000005 at D 0.04 per h in
+Wilkins-Chalgren with 3 organisms present, and alone it determines no row. Of the runs the derivation set
+aside, 8 record no dilution rate on their compartments, 8 do not record whether their end was perturbed, 7
+hold no usable per-strain series, and 5 name no organism their study's records match.
+
+**Published instead.** No network. The run reports that no chemostat design here determines a row, names
+what each organism lacks, and points the reader to the batch derivations, which is the whole of what the
+data supports.
+
+**What would settle it.** Chemostat runs of the monocultures and of the pairs, or of the monocultures and
+every leave-one-out community, at one medium and one dilution rate, with the dilution rate recorded on the
+compartments and the perturbation state recorded. That is a question for whoever runs the experiment, not
+a reading the tool can recover.
+
+**Blocks.** The steady derivation entirely, on this corpus. It is off by default, so nothing a reader sees
+rests on it.
+
+
 ---
 
-Each entry above is a live issue or a settled decision with its measurements: #155 item 1, #173, #124
-(items 1, 6 and 7), the `reached_stationary` decision in METHOD_NOTES, the model assumptions the gLV
-package states, #71, the naming question entry 7 belongs to, and #207 and #209 for entry 8. The numbers quoted here were measured on mGrowthDB as it stood on 2026-10-08 and move with
-it; the report beside any download says what was read and when.
+Each entry above is a live issue or a settled decision with its measurements: #155 item 1, #173, #124 (items
+1, 6 and 7), the `reached_stationary` decision in METHOD_NOTES, the model assumptions the gLV package states,
+#71, the naming question entry 7 belongs to, #207 and #209 for entry 8, the spent-media feature #354 for entry
+9, and the steady-state derivation #310 for entry 10. The numbers quoted here were measured on mGrowthDB as it
+stood on 2026-10-08, and those of entries 9 and 10 on 2026-12-31; they move with it, and the report beside any
+download says what was read and when.

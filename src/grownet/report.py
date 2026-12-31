@@ -55,15 +55,26 @@ def _bound_line(e) -> str:
 def _mean_sd(e) -> str:
     if e.strength is None:
         bound = _bound_line(e)
+        # "the cell is NA" is a claim about the adjacency matrix, and an arc resting on a supernatant has
+        # NO cell there at all: `matrix.cells` leaves it out before anything asks whether it is censored,
+        # so the file holds 0 and the sidecar reads that 0 as "no arc for the pair". All 10 censored
+        # spent-medium arcs of SMGDB00000024, the very arcs this work is about, sent a reader to an NA
+        # cell that is not in the file (found in review, 2026-12-22).
+        # "and reads 0" said more than it knows: a pair with an in-vessel arc beside this one has that
+        # arc's number in the cell, so the sentence named a 0 that is not there. Every live supernatant
+        # arc sits in an all-supernatant pair today, so this is what the mixed pair would have met
+        # (found in review, 2026-12-22)
+        where = ("so this arc is in no cell of the matrix, the actor never having been in the vessel"
+                 if SPENT_MEDIUM in e.evidence else "so the cell is NA")
         if bound and getattr(e, "strength_bound", None) is not None:
-            return f"no ratio (one side did not grow), so the cell is NA and the arc carries the bound: {bound}"
+            return f"no ratio (one side did not grow), {where} and the arc carries the bound: {bound}"
         # a ratio is also undefined when both sides grew and the fitted effect at least cancels the
         # organism's own rate, which is not "one side did not grow" (found 2026-10-06)
         if e.outcome not in ("obligate", "abolished"):
             return "no log2 ratio: the fitted effect at least cancels this organism's own growth rate"
         # no bound either: the rule says why, and the cell is NA rather than 0, which would read as no
         # interaction about the strongest effect in the set (#129)
-        return "no ratio (one side did not grow), so the cell is NA" + (f": {bound}" if bound else "")
+        return f"no ratio (one side did not grow), {where}" + (f": {bound}" if bound else "")
     return f"log2 mean {e.strength:+.2f}" + ("" if e.sd is None else f" +/- {e.sd:.2f}")
 
 
@@ -148,9 +159,13 @@ def _edge_line(net, e) -> str:
         parts.append(f"{e.supporting_pairs} supporting pair(s): {'; '.join(e.merged_pairs)}")
     else:
         # "with / without" is the partner present or absent; on a spent-medium arc both sides hold the
-        # same one organism and what differs is the medium, so the sides are named for what they are
+        # same one organism and what differs is the medium, so the sides are named for what they are.
+        # Membership, not equality: a merged arc can rest on a spent medium AND a co-culture, and equality
+        # described it as a partner comparison and dropped every word about the supernatant (found in
+        # review, 2026-12-21). A mixed arc is named for both, since its counts are of both.
         sides = ("in the spent medium", "in the plain medium") if e.evidence == (SPENT_MEDIUM,) \
-            else ("with", "without")
+            else ("with or in the spent medium", "without or in the plain medium") \
+            if SPENT_MEDIUM in e.evidence else ("with", "without")
         parts.append(f"replicates {e.n_with if e.n_with is not None else '?'} {sides[0]} / "
                      f"{e.n_without if e.n_without is not None else '?'} {sides[1]}")
     # the q-value under its own name, and `significance` under its own. This printed `significance`,
@@ -201,7 +216,7 @@ def _edge_line(net, e) -> str:
         # "with / without" is the partner present or absent, which a spent-medium arc does not compare:
         # there the two sides are the spent medium and the plain one, and the partner is in neither (#360)
         line = (f"{name[e.target]} at {e.metric_with:.4g} in the spent medium / {e.metric_without:.4g} "
-                f"in the plain medium ({e.metric})" if e.evidence == (SPENT_MEDIUM,) else
+                f"in the plain medium ({e.metric})" if SPENT_MEDIUM in e.evidence else
                 f"{name[e.target]} at {e.metric_with:.4g} with / {e.metric_without:.4g} without "
                 f"({e.metric})")
         if fitted:
@@ -221,22 +236,53 @@ def _edge_line(net, e) -> str:
     parts.append("study " + " ".join(e.study_ids))
     if "dropout" in e.evidence:
         parts.append("drop-out community, possibly indirect")
-    if e.evidence == (SPENT_MEDIUM,):
+    if SPENT_MEDIUM in e.evidence:
         # the design in words, so a reader of the report knows what was compared with what without
         # opening the network file: the donor, the recipient, the carbon source (in the medium above) and
         # the control, which is the second experiment listed (#360)
+        # and "the same carbon source" is one source, which a merge does not have: it unions members
+        # from several, so all 10 merged spent arcs of SMGDB00000024 asserted one carbon source while
+        # their own `medium` field listed five (lactose, 2'-fucosyllactose, lacto-N-tetraose,
+        # lacto-N-neotetraose, 3'-sialyllactose). The sentence says which it is (found in review,
+        # 2026-12-22, the one clause of this block the earlier pass left asserting a single comparison).
+        on_what = ("on that comparison's own carbon source" if e.merged_arcs
+                   else "on the same carbon source")
         parts.append(f"spent medium: {name[e.target]} in the cell-free supernatant of {name[e.source]}, "
-                     f"against {name[e.target]} in the plain medium on the same carbon source")
-        if e.experiments:
+                     f"against {name[e.target]} in the plain medium {on_what}")
+        # Only an unmerged arc has one run and its control: a merge unions the experiments of its
+        # members, so naming the first as the run and the rest as controls listed other spent runs as
+        # controls of this one. Found twice: on 2026-12-21, where the fix asked whether the arc holds
+        # evidence of several KINDS, which left every merge of spent-medium arcs alone with the defect
+        # (a merge of five in SMGDB00000024 named four other spent runs as controls of the first), and
+        # on 2026-12-22, which is this shape: what the sentence turns on is whether the arc was merged.
+        if e.merged_arcs:
+            if len(e.evidence) > 1:
+                # a merge mixed this with another design, and then it is no longer a spent-medium arc
+                # (docs/METHOD_NOTES.md); saying which kinds it rests on is the only honest line here
+                parts.append("merged with evidence of another kind, so this arc rests on "
+                             + " and ".join(e.evidence) + " and not on a supernatant alone")
+            if e.experiments:
+                parts.append(f"experiments {', '.join(e.experiments)}, over "
+                             f"{e.merged_arcs} merged comparisons, each with its own control")
+        elif e.experiments:
             parts.append("experiment " + e.experiments[0]
                          + (", control " + ", ".join(e.experiments[1:]) if len(e.experiments) > 1
                             else ", no control experiment recorded"))
+        else:
+            parts.append("no control experiment recorded")
         # what the curves were, which was a caution of its own until 2026-12-21 and is this field now
         if e.technique:
             parts.append(f"both sides measured by {e.technique}")
-        parts.append(f"supernatant collected {e.collection_time}" if e.collection_time
-                     and e.collection_time != "unrecorded" else
-                     "the study records no collection time for the supernatant")
+        # A merged arc of several kinds carries no collection time by design (see `_merged`), so saying
+        # none was read of the study claimed that of a merge whose spent-medium member recorded one
+        # (found in review, 2026-12-22). And the sentence says what the field means: the study's words
+        # were not readable as a time, which is not the same as the study stating none.
+        if e.collection_time and e.collection_time != "unrecorded":
+            parts.append(f"supernatant collected {e.collection_time}")
+        elif e.merged_arcs and len(e.evidence) > 1:
+            parts.append("no collection time travels on an arc merged from several kinds of comparison")
+        else:
+            parts.append("no collection time for the supernatant could be read from the study")
     parts += [f"low quality: {q}" for q in e.quality] + [f"caution: {c}" for c in e.cautions]
     parts += list(e.notes)
     return "  - " + "; ".join(parts)
@@ -290,8 +336,14 @@ def report_text(result: dict) -> str:
         s_here = result.get("settings", {})
         narrowed = [x for x in (s_here.get("conditions") or "").splitlines() if x.strip()]
         excluded = [x.strip() for x in (s_here.get("exclude_studies") or "").split(",") if x.strip()]
-        if narrowed or excluded:
+        # The Technique setting narrows a run as surely as the second box does: it keeps curves measured
+        # by one technique and drops every replicate with none, and the line still read "all of
+        # mGrowthDB (every study, with every partner)" (found in review, 2026-12-22).
+        technique = (s_here.get("technique") or "").strip()
+        if narrowed or excluded or technique:
             which = []
+            if technique:
+                which.append(f"measured by {technique}, the Technique setting")
             if narrowed:
                 # "; " as the settings line joins them: a medium's name can hold a comma (found in review)
                 which.append("matching " + "; ".join(x.strip() for x in narrowed))

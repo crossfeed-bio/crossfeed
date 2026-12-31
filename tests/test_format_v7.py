@@ -76,6 +76,11 @@ def test_a_bare_string_is_not_a_document_of_this_format_and_a_list_is_not_one_of
                         "evidence": "dropout"}]}
     assert validate_document(older) == []
     older["edges"][0]["evidence"] = ["dropout"]
+    # and the problem says which form that id declares: written as "not in (...)", a list read as a
+    # misspelled value rather than as the wrong form for the id (found in review, 2026-12-21)
+    assert [p for p in validate_document(older) if "must be one of" in p and "/v6 declares" in p]
+    # a misspelling of the value itself is still reported as one
+    older["edges"][0]["evidence"] = "dropuot"
     assert [p for p in validate_document(older) if "not in" in p]
 
 

@@ -31,27 +31,40 @@ FACILITATION, INHIBITION, MUTED, INK = "#1a7f5a", "#c2410c", "#8a8a8a", "#222222
 
 # (dash pattern, stroke width, color, head, label, meaning)
 ARCS = [
+    # "with the source present" was the only design when these rows were written. A spent-medium arc is
+     # drawn in the same two colors and its source was never in the vessel, so the rows say what the two
+     # sets of the comparison are instead (found in review, 2026-12-21).
     ("", 3, FACILITATION, "arrow", "facilitation",
-     "the target grows more with the source present: log2 mean above zero, outcome quantified"),
+     "the target grows more in the set that holds the source, or what it left behind: log2 mean above "
+     "zero, outcome quantified"),
     ("", 3, INHIBITION, "arrow", "inhibition",
-     "the target grows less with the source present: log2 mean below zero. Every arc ends in the same "
-     "head, so the color alone carries the sign"),
+     "the target grows less in that set: log2 mean below zero. Every arc ends in the same head, so the "
+     "color alone carries the sign"),
+    # and these two the same way: 10 of SMGDB00000024's arcs are obligate or abolished and every one of
+    # them rests on a supernatant, where neither set holds the source (found in review, 2026-12-22).
+    # "Always present" was false of a live arc the same day it was written: VPI5482_in_JCM1254_3SL is
+    # obligate with one replicate, so its status is undetermined, which `status` says and the
+    # single_replicate row below says too (found in review, 2026-12-22)
     ("", 7, FACILITATION, "arrow", "obligate",
-     "the target's without-set did not grow in this comparison, so there is no ratio to report. Per "
-     "comparison, not a property of the organism. Always present"),
+     "the target did not grow in the set without the source, or without what it left behind, so there is "
+     "no ratio to report. Per comparison, not a property of the organism. Present, unless a single "
+     "replicate or a quality flag leaves its status undetermined"),
     ("", 7, INHIBITION, "arrow", "abolished",
-     "the target's with-set did not grow in this comparison. Always present, like obligate"),
+     "the target did not grow in the set that holds the source, or what it left behind. Present on the "
+     "same terms as obligate"),
     ("11 6", 3, FACILITATION, "arrow", "dropout evidence",
      "the source was removed from a community, so its effect can run through a third member. A solid arc "
      "is biculture evidence: one species against the same species with one partner, direct; or "
      "steady_state evidence: a coefficient fitted to chemostat steady states of sub-communities, effective, "
-     "so an effect needing a third member is folded into the pairs"),
+     "so an effect needing a third member is folded into the pairs; or spent_medium evidence, below, where "
+     "the source was never in the vessel"),
     ("2 5", 3, FACILITATION, "arrow", "single_replicate",
      "one replicate on a side: the comparison holds, its spread is unknown, and its status stays "
      "undetermined. Drawn, because one replicate is often all a study has"),
     ("", 2, MUTED, "arrow", "absent",
      "below the absence threshold k, that is |log2 mean| < k times sd. Exported with status absent and "
-     "hidden by the Cytoscape style; everything above it has status present"),
+     "hidden by the Cytoscape style; everything above it is present, or undetermined where a single "
+     "replicate or a low-quality flag leaves it so"),
 ]
 
 NOTES = [
@@ -75,17 +88,19 @@ NOTES = [
                               "so nothing there measures how much its fitted rate moves with the "
                               "condition, and the one assumption the design cannot test is unchecked "
                               "rather than checked. "
-                              "culture level proxy: both sides were measured as the whole culture's "
-                              "optical density, a proxy for how much grew and not a count of it, compared "
-                              "as a ratio of the same proxy on both sides. "
                               "The edge keeps its status and is drawn."),
     ("Not drawn by default", "the quality flags strains_pooled, removed_member_detected and non_batch. The "
                              "comparison itself is in doubt, so such an edge is never read as an absence of "
                              "an interaction."),
+    # "on that comparison's own carbon source", as the report says since 2026-12-22: a merged arc unions
+    # the comparisons it joined, and 10 of the 89 live merged spent-medium arcs span several sources --
+    # one spans two, one three, four span four and FOUR span five (re-counted live, 2026-12-22, where
+    # this comment first said one of them five). The page serves this legend beside that result
     ("Spent medium", "an arc with evidence spent medium compares the target grown in the source's "
-                     "cell-free supernatant with the target grown in the plain medium on the same carbon "
-                     "source. The source is absent from the vessel, so the arc is the effect of what it "
-                     "left behind; it is not a gLV coefficient and is not in the adjacency matrix."),
+                     "cell-free supernatant with the target grown in the plain medium on that "
+                     "comparison's own carbon source. The source is absent from the vessel, so the arc is "
+                     "the effect of what it left behind; it is not a gLV coefficient and is not in the "
+                     "adjacency matrix."),
     ("Not an edge at all", "the outcomes no_growth, where nothing grew in either set, and a comparison whose "
                            "set was emptied by exclusions. Both are reported with a reason instead."),
     ("neutral", "a log2 mean of exactly zero: no direction, and always absent. There is no neutral edge in "

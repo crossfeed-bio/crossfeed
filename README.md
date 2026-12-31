@@ -581,7 +581,13 @@ paired t-test finds the rises above zero (alpha 0.05, `--no-growth-alpha`) or wh
 log2(1.5), a rise of 1.5 times as a geometric mean. The factor defines growth: 1.5 is a medium default,
 and `--no-growth-factor 2` (one doubling) is more stringent. A set that did not grow yields
 `obligate`, `abolished` or `no_growth` rather than a log ratio between two near-zero quantities. With one
-replicate the test cannot run, so the set counts as grown when its maximum exceeds its start. The obligate
+replicate the test cannot run, so the set counts as grown when its maximum exceeds its start. A set that
+is zero from its first time point has no rise to test at all, since a log2 ratio needs a positive first
+point, and counts as grown with no test. Where that set leaves a comparison censored the arc carries the
+`zero_at_start` caution, which says the set that did not grow could not be tested, so the arc carries no
+bound either: the 11 arcs that carry the caution and the 23 that carry a bound are disjoint sets. On a
+quantified arc there is no such marker, so a reader who needs to know asks the curves. Every arc of the
+one spent-media study rests on curves of that shape, which the derivation block on the network records. The obligate
 and abolished counts depend on these two numbers, so `meta.no_growth` records them in every network.
 
 **How presence and absence are decided.** Every tested comparison is exported as an edge, and its
@@ -627,7 +633,8 @@ style marks them (for example dashed), since one replicate is often all a study 
 replicates on a side. Where the comparison has a spread, that is an `sd` resting on two values; on a
 censored arc (`obligate` or `abolished`) there is no `sd`, `se` or `effect_over_sd` at all, and the count
 on the censored side is the number of replicates that did **not** grow, so the caution says only how few
-replicates that side had. 9 of the 15 censored arcs of the live corpus carry it. And `conditions_unverified` an edge from co-cultures of
+replicates that side had. 11 of the 76 censored arcs of the live corpus carry it (9 of the 66 before spent-medium runs were
+read). And `conditions_unverified` an edge from co-cultures of
 a pair that differ only in their description (a supplement, say) when nothing recorded says which
 monocultures match. With `--metric max`, `stationary_phase_differs` marks an edge where one set reached
 stationary phase within the compared window and the other did not, so the maximum of one may still be
@@ -637,7 +644,8 @@ rise, and it does not rise again by more than that later in its measured curve, 
 growth phases (a diauxic shift) followed by a measured second rise does not count; a set follows the
 majority of its replicates (register item 27). `zero_at_start` marks an obligate or abolished edge whose
 set without growth is zero from its first time point, so no growth cannot be told from no inoculum or
-counts below detection. Such an edge keeps its `status` and is exported. With `--max-adjusted-p`, an arc
+counts below detection. 11 of the 76 censored arcs of the live corpus carry it, and only 1 of the 66
+before spent-medium runs were read, since every curve of the one spent-media study starts at exactly 0. Such an edge keeps its `status` and is exported. With `--max-adjusted-p`, an arc
 with no p-value carries `untested`: the filter kept it without judging it.
 `notes` inform without disqualifying, for example a replicate left out for an implausible spike. Every
 comparison with at least two replicates per side is also tested, with the test its derivation runs and

@@ -327,3 +327,118 @@ def test_an_organism_grown_on_a_medium_is_not_a_spent_medium():
     assert media.alterations(at) == ("+0.1% linoleic acid",)
     assert media.same_medium(at, _exp("At_LA_0.1_co", "At and Ct grown on a minimal medium with 0.1% "
                                                      "linoleic acid"))
+
+
+def test_an_abbreviated_genus_does_not_collapse_two_donors_into_one_medium():
+    """`[^.;]+?` stopped at the period in an abbreviated genus, so "supernatant of E. coli K-12" and
+    "supernatant of E. faecalis OG1RF" both keyed as "+supernatant of e": two donors, one medium, on the
+    field this rule exists to make identity-bearing. `spent.DONOR` had been given a name-period rule in
+    an earlier round and this pattern had not, so the two rules about one kind of name were out of step
+    (found in review, 2026-12-29).
+
+    The signal cannot be the capital letter `spent.DONOR` uses, because `alterations` casefolds the
+    description before matching. What is left says it just as well: a period inside a name follows a
+    single letter or one of `NAME_ABBREVS`.
+    """
+    def key(text):
+        return media.alterations({"description": text, "medium": "mZMB"})
+
+    coli = key("cell-free supernatant of E. coli K-12 grown on glucose")
+    faecalis = key("cell-free supernatant of E. faecalis OG1RF grown on glucose")
+    assert "+supernatant of e. coli k-12 grown on glucose" in coli, coli
+    assert "+supernatant of e. faecalis og1rf grown on glucose" in faecalis, faecalis
+    assert coli != faecalis, "two donors are not one medium"
+    assert "+supernatant of e" not in coli + faecalis
+    # an abbreviation inside the name survives too, and so does the carbon source after it
+    deep = key("supernatant of B. longum subsp. infantis ATCC 15697 grown on lactose")
+    assert "+supernatant of b. longum subsp. infantis atcc 15697 grown on lactose" in deep, deep
+    # ... and a real sentence end still ends it: a whole word before the period, not a letter
+    stop = key("supernatant of Bacteroides. Cells were washed first.")
+    assert "+supernatant of bacteroides" in stop, stop
+    assert "cells were washed" not in " ".join(stop)
+    # the control: a full name is keyed exactly as before this rule existed
+    full = key("carbon-free mZMB and cell-free supernatant of Bifidobacterium bifidum JCM 1254 grown on "
+               "lactose")
+    assert "+supernatant of bifidobacterium bifidum jcm 1254 grown on lactose" in full, full
+
+
+def test_the_two_modules_read_one_list_of_name_abbreviations():
+    """The medium key and the donor pattern both decide where an organism's name ends, and they drifted:
+    one had the rule and one did not (found in review, 2026-12-29). `spent` reads the list from here.
+    """
+    from grownet import spent
+    assert spent._ABBREVS is media.NAME_ABBREVS
+    assert "subsp" in media.NAME_ABBREVS and "serovar" in media.NAME_ABBREVS
+
+
+def test_a_concentration_the_rules_cannot_read_is_named_rather_than_dropped():
+    """An unreadable description yields an empty tuple of alterations, and so does a plain medium, so the
+    experiment joined the plain medium's group and was compared against it with nothing saying so (#362).
+    The rules are not widened -- a guess at a concentration is worse than no reading of it -- so the run
+    names what it could not read (asked for in review, 2026-12-29).
+    """
+    assert media.unread_amount({"description": "mZMB with 1% (see Methods) lactose"}) == "1%"
+    assert media.unread_amount({"description": "mZMB with 0.5% [w/v] glucose"}) == "0.5%"
+    assert media.unread_amount({"description": "mBHI with the presence of mucin 0.25g/L"}) == "0.25g/l"
+    # a description the rules DO read is not named: the alteration is there, so nothing was lost
+    assert media.unread_amount({"description": "mZMB with 1% lactose"}) == ""
+    assert media.alterations({"description": "mZMB with 1% lactose"}) == ("+1% lactose",)
+    # ... nor is a plain medium, nor a number that is not a concentration
+    assert media.unread_amount({"description": "plain mZMB"}) == ""
+    assert media.unread_amount({"description": "monoculture, inoculated at OD600 0.05"}) == ""
+    assert media.unread_amount({"description": ""}) == ""
+    assert media.unread_amount({}) == ""
+    # ... nor a concentration the base medium's OWN name carries, which the description is only
+    # restating: that fired on 29 runs of SMGDB00000015 ("Modified 10% BHI", described as "modified 10%
+    # BHI") and would have taught a reader to skip the section holding the real ones (measured live)
+    restated = {"description": "monoculture grown in modified 10% BHI",
+                "compartments": [{"mediumName": "Modified 10% BHI"}]}
+    assert "10" in media.base_key(restated), media.base_key(restated)
+    assert media.unread_amount(restated) == ""
+    # ... but EVERY amount is looked at, not the first: a description holding the medium's own number
+    # and then one the rules cannot read is still named, which stopping at the first missed. This is
+    # SMGDB00000031's real phrasing, where no rule reads "Added to the base medium:".
+    other = {"description": "3B05 on chitin flakes in strong buffer. Added to the base medium: 10 mM "
+                            "NH4Cl. Initial pH 8.",
+             "compartments": [{"mediumName": "HEPES-buffered marine minimal medium, pH 8"}]}
+    assert media.alterations(other) == (), "the rules really do read nothing here"
+    assert media.unread_amount(other) == "10 mm", media.unread_amount(other)
+
+
+
+def test_a_stated_zero_is_not_an_amount_the_rules_failed_to_read():
+    """"0% linoleic acid" says the compound is absent, which is what a plain medium is, so the group the
+    run joined is already the right one and naming it sends a reader to check what is correct. Four of the
+    23 experiments the live corpus named were these, all of SMGDB00000014 and all its own controls
+    (measured 2026-12-31).
+    """
+    for arm in ("Growth of At on minimal medium with 0% linoleic acid",
+                "Growth of Ct on minimal medium with 0% oleic acid"):
+        # the rules read nothing here, which is the condition that reaches the note at all
+        assert media.alterations({"description": arm}) == ()
+        assert media.unread_amount({"description": arm}) == ""
+    # a zero is skipped and not a stop: an amount after it that the rules cannot read is still named
+    both = {"description": "Growth with 0% linoleic acid. Added to the base medium: 10 mM NH4Cl."}
+    assert media.alterations(both) == (), "the rules really do read nothing here"
+    assert media.unread_amount(both) == "10 mm"
+    # a number that merely begins with a zero is not a zero
+    assert media.unread_amount({"description": "mZMB with 0.1% [w/v] dextran alginate"}) == "0.1%"
+    assert media.unread_amount({"description": "mZMB with 0.5% [w/v] glucose"}) == "0.5%"
+
+
+def test_the_run_reports_the_experiment_whose_concentration_it_could_not_read():
+    """The note has to reach the report, and as a note rather than a skip: the experiment is still used.
+    Asserted through `select_experiments`, which every derivation calls, and before its own early return
+    for an empty selection -- which is the common case, so putting the check after it said nothing at all.
+    """
+    from grownet import derive
+    exps = [{"id": 1, "name": "A_lactose", "description": "mZMB with 1% (see Methods) lactose"},
+            {"id": 2, "name": "B_plain", "description": "plain mZMB"}]
+    skipped = []
+    kept = derive.select_experiments(exps, {}, skipped)
+    assert [e["id"] for e in kept] == [1, 2], "the experiment is still used"
+    assert len(skipped) == 1, skipped
+    label, reason = skipped[0]
+    assert label == "A_lactose"
+    assert "states 1%" in reason and "read no change to the medium" in reason, reason
+    assert "grouped with the plain medium" in reason, reason

@@ -113,6 +113,32 @@ READERS = {"grownet.interaction_network/v3": {"format": "grownet.all_result/v1",
            "grownet.interaction_network/v7": {"format": "grownet.all_result/v1", "derivation": "replicate"}}
 
 
+def _drop_dangling(network: dict) -> None:
+    """Drop what the left-out arcs leave behind: a node no arc reaches, a study no arc cites.
+
+    A reader of an older format is served a network, not a record of this one. Leaving the rest in place
+    gave the /v3, /v4 and /v5 files of 2026-12-21 a study declared with zero citing arcs and seven nodes
+    with no edge, because every arc of SMGDB00000024 rests on a kind of evidence those readers do not
+    know: in Cytoscape that is seven floating nodes, and in the file's own counts a study that contributed
+    nothing a reader can see. The current format's file holds no such node and no such study, so this
+    keeps the older ones in the shape their readers already expect (found in review, 2026-12-21).
+
+    A node named by a surviving arc's `community` stays even with no edge of its own: that field holds
+    node ids, and a reader that resolves them would otherwise find them gone. This runs after the fields
+    that format does not declare are stripped, so a field it has no column for cannot keep a node alive:
+    by then nothing in the file names it.
+    """
+    reached, cited = set(), set()
+    for e in network.get("edges", []):
+        reached |= {e.get("source"), e.get("target")}
+        reached |= set(e.get("community") or ())
+        # `study_ids` is the field every format from /v3 declares; a record's own `study_id` is gone by
+        # here, stripped with every other field the format has no column for
+        cited |= set(e.get("study_ids") or ())
+    network["nodes"] = [n for n in network.get("nodes", []) if n.get("id") in reached]
+    network["studies"] = [s for s in network.get("studies", []) if s.get("id") in cited]
+
+
 def _nameable(edge: dict, known) -> bool:
     """Whether a format whose readers know `known` evidence values can name this arc.
 
@@ -122,6 +148,12 @@ def _nameable(edge: dict, known) -> bool:
     alone (#367).
     """
     values = model.as_evidence(edge.get("evidence"))
+    # A kind they do not know, not a kind they would lose: an arc resting on several kinds they DO know
+    # is written as the one value the pre-/v7 merge rule wrote, which is what a reader of that id saw
+    # before the field became a list, and that is the compatibility this whole module is for. A review of
+    # 2026-12-21 proposed leaving every multi-kind arc out instead; it would take arcs those readers have
+    # always been served out of their files, so it is question 5 of the open decisions and not a change
+    # made here.
     return all(v in known for v in values)
 
 
@@ -196,11 +228,21 @@ def legacy_payload(payload: dict, legacy_schema: str = LEGACY["schema"]) -> dict
                             for item in network.get(key, [])]
         if known is not None:
             network["edges"] = [e for e in network["edges"] if _nameable(e, known)]
+            _drop_dangling(network)
         # and the field itself goes back to the one value those readers' schema declares: a list where
-        # they expect a string is refused by every one of them, whatever its values (#367)
-        for e in network["edges"]:
-            if "evidence" in e:
-                e["evidence"] = legacy_evidence(e.get("evidence"))
+        # they expect a string is refused by every one of them, whatever its values (#367). Only for the
+        # ids that declare one value: this ran for every id in `older_formats()`, which is every id
+        # before the current one, so the next move of the format would have written `all_result.v7.json`
+        # with a bare string and every /v7 copy, which declares a list, would have refused it and derived
+        # All live, the load this file exists to prevent (found in review, 2026-12-21).
+        if model.holds_one_evidence(legacy_schema):
+            for e in network["edges"]:
+                if "evidence" in e:
+                    e["evidence"] = legacy_evidence(e.get("evidence"))
+        else:
+            for e in network["edges"]:
+                if e.get("evidence") is not None:
+                    e["evidence"] = list(model.as_evidence(e["evidence"]))
     strip(out.get("network"))
     strip(out.get("absent"))
     # and the meta keys that format does not declare, which an installed copy's `validate` would otherwise

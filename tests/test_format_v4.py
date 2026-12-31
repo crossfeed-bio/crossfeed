@@ -189,7 +189,8 @@ def test_arcs_from_an_organism_to_itself_are_counted_as_arcs():
         {"source": "h", "target": "h", "effect": "inhibition", "strength": -0.5, "study_id": "S1"}])
     assert matrix.counts(net)["within_one_organism"] == 3
     about = matrix.matrix_about(net)
-    assert "3 arc(s) are from one organism to itself" in about and "DISAGREE IN SIGN" not in about
+    assert "3 arc(s) are from one organism to itself" in about
+    assert "CONFLICTS: left at 0" not in about, "no pair of two organisms disagrees here"
 
 
 def test_the_integrated_form_carries_a_refused_taxon_id_too():

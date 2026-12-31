@@ -21,7 +21,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6"]
+# jsonschema is here and not in the runtime dependencies: the shipped JSON Schema is what downstream
+# tools validate against, and until 2026-12-21 nothing in this repository had ever run it through a real
+# validator, so it could refuse every older file the project itself publishes and no test noticed. The
+# tool's own `validate` stays dependency-free.
+dev = ["pytest>=8", "ruff>=0.6", "jsonschema>=4"]
 
 [project.urls]
 Homepage = "https://github.com/crossfeed-bio/crossfeed"

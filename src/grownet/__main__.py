@@ -140,12 +140,25 @@ def _bad_settings(a) -> str:
     if a.no_growth_alpha is not None and a.no_growth_alpha > 1:
         return (f"--no-growth-alpha is a significance level, so at most 1, and was {a.no_growth_alpha}; "
                 "0 switches the no-growth check off, which is the documented way")
-    if a.min_studies and a.min_studies > 1 and not a.merge_arcs and not a.merge_genera:
-        # the one that silently empties a network: without merging, an arc carries no `studies` key, so
-        # `len(e.get("studies") or [e])` is 1 for every arc and the filter removes all of them (#220)
+    if a.min_studies and a.min_studies > 1 and not a.merge_arcs:
+        # The one that silently empties a network: without merging, an arc carries no `studies` key, so
+        # `len(e.get("studies") or [e])` is 1 for every arc and the filter removes all of them (#220).
+        # --merge-genera does NOT satisfy this: `output_meta` runs the min-studies filter before the
+        # genus merge, so the filter still sees unmerged arcs and `--all --merge-genera --min-studies 2`
+        # came out empty with 356 arcs recorded as below the minimum, while the guard let it through
+        # (found in review, 2026-12-22)
         return (f"--min-studies {a.min_studies} counts the studies behind a MERGED arc, and nothing is "
                 "merged here, so every arc counts as 1 and the network would come out empty: add "
-                "--merge-arcs (or --merge-genera), or drop --min-studies")
+                "--merge-arcs, or drop --min-studies. --merge-genera does not help, since the "
+                "minimum-studies filter runs before the genus merge")
+    if a.min_studies and a.min_studies > 1 and a.study and not (a.species or a.all_studies):
+        # and one study can never rest on two: with --merge-arcs the guard above passes and the filter
+        # removes every arc of the study anyway, so `derive SMGDB00000024 --live --merge-arcs
+        # --min-studies 2` fetched the whole study and wrote 0 nodes, 0 edges, blaming a skip reason
+        # that is present at the defaults too (found in review, 2026-12-22)
+        return (f"--min-studies {a.min_studies} counts the studies behind an arc, and this run derives "
+                f"from one study, so every arc of it counts as 1 and the network would come out empty: "
+                "drop --min-studies, or search several studies with --all or by species")
     return ""
 
 
@@ -165,6 +178,11 @@ FIXTURE_IGNORES = {
     "max_adjusted_p": "--max-adjusted-p", "merge_arcs": "--merge-arcs",
     "merge_genera": "--merge-genera", "min_studies": "--min-studies",
     "include_low_quality": "--include-low-quality", "include_absent": "--include-absent",
+    # the four that were accepted and silently dropped while the twelve above were refused, which is the
+    # same defect this list is for (found in review, 2026-12-22): the identical --no-spent-medium on
+    # --live removes every arc of SMGDB00000024
+    "include_dropout": "--no-dropout", "include_spent_medium": "--no-spent-medium",
+    "technique": "--technique", "conditions": "--conditions",
 }
 
 
@@ -182,12 +200,49 @@ def _fixture_flags(a) -> str:
     settings = _settings_of(a)
     asked = [flag for key, flag in sorted(FIXTURE_IGNORES.items())
              if key in settings and key in DEFAULTS and settings[key] != DEFAULTS[key]]
+    # and the two that are about FETCHING, which this route does none of: no client is built, so both
+    # were accepted and did nothing, which is the same defect as a derivation setting that is recorded
+    # and not applied (found in review, 2026-12-22). `--cytoscape-port` and `--r-port` are not here:
+    # they apply to a send, and this route can send.
+    asked += [flag for flag, on in (("--no-cache", a.no_cache), ("--no-published", a.no_published)) if on]
     if not asked:
         return ""
-    return (f"{', '.join(asked)} cannot apply to --fixture, which holds records someone already derived: "
-            "there is no derivation to configure and no output stage runs, so the setting would be "
-            "recorded and not applied. Use --live to derive, or drop "
+    return (f"{', '.join(sorted(asked))} cannot apply to --fixture, which holds records someone already "
+            "derived: nothing is fetched, there is no derivation to configure and no output stage runs, "
+            "so the setting would be recorded and not applied. Use --live to derive, or drop "
             + (asked[0] if len(asked) == 1 else "them") + ".")
+
+
+def _same_file(a) -> str:
+    """Why two of the run's own outputs cannot be written, or "": they name one path, and the second
+    would silently overwrite the first.
+
+    `--out m.csv --report m.csv` wrote the matrix and then the report over it, and said it had written
+    both, so the run reported two files and left one (found in review, 2026-12-22). Checked before
+    anything is derived, as the rate flags are. A matrix also writes its sidecar beside `--out`, so a
+    path that collides with THAT is refused too. /dev/null takes everything.
+    """
+    named = [("--out", getattr(a, "out", None)), ("--report", getattr(a, "report", None)),
+             ("--rates", getattr(a, "rates", None)), ("--glv", getattr(a, "glv", None)),
+             ("--matrix-image", getattr(a, "matrix_image", None))]
+    if getattr(a, "format", None) == "matrix" and getattr(a, "out", None):
+        from .matrix import about_name
+        named.append(("the sidecar beside --out", about_name(a.out)))
+    seen: dict = {}
+    for flag, path in named:
+        if not path or path == os.devnull:
+            continue
+        key = os.path.abspath(path)
+        if key in seen:
+            first = seen[key]
+            other = first if flag.startswith("the sidecar") else flag
+            if first.startswith("the sidecar") or flag.startswith("the sidecar"):
+                return (f"{other} names {path}, which is where the matrix writes the sidecar that "
+                        "explains it: give it another name")
+            return (f"{first} and {flag} name the same file, {path}, and the second would be written "
+                    "over the first: give them different names")
+        seen[key] = flag
+    return ""
 
 
 def _rate_flags(a) -> str:
@@ -268,6 +323,11 @@ def _resolve(a, announce=True):
         # method is the reader's own setting (easylinear by default), with the lag always Baranyi's.
         # a spent-medium arc is no gLV coefficient either: the actor is not in the vessel, so there is no
         # abundance for a coefficient to multiply, and the adjacency matrix holds no such arc (#360)
+        # what an explicitly typed setting of the reader's this overrides, named: --derivation is exempt
+        # and says so, while --metric auc was discarded with no mention of the flag it overrode, which is
+        # the asymmetry a reader meets (found in review, 2026-12-22)
+        was = a.metric
+        overridden = [f"--metric {was}"] if was and was != "growth_rate" else []
         a.report_rates, a.no_dropout, a.no_spent_medium, a.metric = True, True, True, "growth_rate"
         # and the integrated form, which is the one a coefficient should be fitted by (Karoline,
         # 2026-10-10). It is gLV mode that selects it, not the default, because it cannot express a
@@ -288,16 +348,24 @@ def _resolve(a, announce=True):
             # the steady-state derivation reads neither the comparison's growth property nor drop-out
             # communities, so naming them as switched on said something false of the run (found in review)
             print("gLV mode: growth rates on, and the steady derivation, which you asked for and gLV mode "
-                  "does not override; it reads chemostat steady states, so the growth property and the "
-                  "drop-out setting do not apply to it", file=sys.stderr)
+                  "does not override; it reads chemostat steady states, so the growth property, the "
+                  "drop-out setting and the spent-media setting do not apply to it", file=sys.stderr)
         elif announce:
-            print("gLV mode: growth rates on, drop-out communities off, the comparison on the growth "
-                  f"rate, {told}", file=sys.stderr)
-    if a.derivation is None:
+            also = (f"; it overrides the {', '.join(overridden)} you asked for, since a coefficient is "
+                    "fitted from a growth rate" if overridden else "")
+            # "spent-media experiments off" as well: the mode writes four settings and the sentence named
+            # three, while `--glv-mode`'s own help names all four. On SMGDB00000024 that setting is the
+            # whole study, so it is not the smallest of them (found in review, 2026-12-22).
+            print("gLV mode: growth rates on, drop-out communities off, spent-media experiments off, the "
+                  f"comparison on the growth rate, {told}{also}", file=sys.stderr)
+    if a.derivation is None or a.metric is None:
         # the page and the command line must agree on what runs when nothing is chosen, so this reads
         # the page's own defaults rather than repeating the value
         from .gui import DEFAULTS
-        a.derivation = DEFAULTS["derivation"]
+        if a.derivation is None:
+            a.derivation = DEFAULTS["derivation"]
+        if a.metric is None:
+            a.metric = DEFAULTS["metric"]
     return a
 
 
@@ -310,7 +378,7 @@ def _derive(a):
 
 def _derive_run(a):
     _resolve(a)
-    problem = _bad_settings(a) or _rate_flags(a) or _fixture_flags(a)
+    problem = _bad_settings(a) or _same_file(a) or _rate_flags(a) or _fixture_flags(a)
     if problem:
         print(problem, file=sys.stderr)
         return 2
@@ -344,7 +412,7 @@ def _derive_run(a):
         return 2
     extra = None
     if a.live:
-        from .derive import derive_interactions, output_meta
+        from .derive import derive_interactions, merge_genus, output_meta
         from .mgrowthdb import MGrowthDBClient
         # --no-cache reads everything again rather than reusing what an earlier run kept (#182)
         client = MGrowthDBClient(**({"cache_dir": None} if a.no_cache else {}))
@@ -360,6 +428,14 @@ def _derive_run(a):
             records, skipped = derive_interactions(client, a.study, deriver=deriver,
                                                    metric=_metric(a), spike_factor=a.spike_factor,
                                                    dropout=not a.no_dropout,
+                                                   # and the spent-medium runs, which this call left to
+                                                   # the default while `_settings_of` recorded the flag,
+                                                   # so a report of a run made with --no-spent-medium
+                                                   # said "off" over 120 arcs that each rest on a
+                                                   # supernatant, and gLV mode, which sets the flag for
+                                                   # the reason two paragraphs above, included them
+                                                   # (found in review, 2026-12-22)
+                                                   spent_medium=not a.no_spent_medium,
                                                    include_non_batch=a.include_non_batch,
                                                    no_growth_alpha=a.no_growth_alpha,
                                                    no_growth_factor=a.no_growth_factor,
@@ -380,6 +456,12 @@ def _derive_run(a):
             # record's status in place, so they are read after it: read before, none was absent yet, and the
             # image drew those pairs as never compared (found in review)
             absent_records = [] if a.include_absent else [r for r in fitted_rows if r.get("status") == "absent"]
+            # ... keyed as the network is keyed: `fitted_rows` is read before `output_meta`, so under
+            # --merge-genera these were strain ids where the network holds genus names, no pair of theirs
+            # matched, and the judged-absent note the picture and the file print was absent from every
+            # genus run -- 167 of them in the live All picture, 0 in the --merge-genera one (found in
+            # review, 2026-12-22)
+            absent_records, _ = merge_genus(absent_records, a.merge_genera)
             extra["settings"] = _settings_of(a)
         except MGrowthDBError as e:
             print(f"live fetch failed: {e}", file=sys.stderr)
@@ -458,8 +540,11 @@ def _derive_species(a):
                 "conditions": "\n".join([*a.conditions, *(a.study or "").split(",")]).strip()}
     client = MGrowthDBClient(**({"cache_dir": None} if a.no_cache else {}))
     try:
+        # ... and --no-cache leaves the daily network out too: it is a derivation kept for up to 36
+        # hours, so "read everything from mGrowthDB again" served a file read from the repository and
+        # the run looked identical to one without the flag (found in review, 2026-12-22)
         result = run_query(client, a.species or [], settings, all_studies=a.all_studies,
-                           published=not a.no_published)
+                           published=not (a.no_published or a.no_cache))
         result["client"] = client
     except MGrowthDBError as e:
         print(f"live fetch failed: {e}", file=sys.stderr)
@@ -514,10 +599,12 @@ def _report_notes(a, organism_rates) -> list:
     """The notes the page's report carries for the same run, for a study's report: the command line printed
     them and pointed at the report for the reason, and the report did not hold it (found in a second review).
     The species and All paths take theirs from the page's own search."""
-    from .gui import STEADY_CHECK_CIRCULAR, STEADY_NO_RATE
+    from .gui import STEADY_CHECK_CIRCULAR, STEADY_NO_RATE, STEADY_NO_RATES_TO_CHECK
     steady_run = getattr(a, "derivation", None) == "steady"
     return (([STEADY_NO_RATE] if getattr(a, "report_rates", False) and steady_run and not organism_rates else [])
-            + ([STEADY_CHECK_CIRCULAR] if getattr(a, "steady_check", False) and steady_run else []))
+            + ([STEADY_CHECK_CIRCULAR] if getattr(a, "steady_check", False) and steady_run else [])
+            + ([STEADY_NO_RATES_TO_CHECK] if getattr(a, "steady_check", False) and not steady_run
+               and not organism_rates else []))
 
 
 def _rates_of(a, client, study_ids, net, skipped, records=None):
@@ -595,14 +682,28 @@ def _emit(a, net, skipped, extra, label, result):
     if a.out:
         with open(a.out, "w", encoding="utf-8") as f:
             f.write(payload)
-        print(f"wrote {a.out}: {len(net.nodes)} nodes, {len(net.edges)} edges")
+        if a.format == "matrix":
+            # what the FILE holds, not what the network holds: `derive SMGDB00000024 --live --format
+            # matrix` said "10 nodes, 120 edges" over a 10x10 grid of zeros, since a spent-medium arc
+            # has no cell (the sidecar and the page both said so and the command line did not; found in
+            # review, 2026-12-22)
+            from .matrix import about_name
+            from .matrix import counts as matrix_counts
+            c = matrix_counts(net)
+            from .matrix import what_the_grid_holds
+            said = what_the_grid_holds(c)
+            print(f"wrote {a.out}: " + said
+                  + (f" (see {os.path.basename(about_name(a.out))})"
+                     if ";" in said and a.out != os.devnull else ""))
+        else:
+            print(f"wrote {a.out}: {len(net.nodes)} nodes, {len(net.edges)} edges")
         if a.format == "matrix" and a.out != os.devnull:
             # the grid carries no provenance and no key for 0 or NA, so it travels with a description
             # (Karoline, 2026-10-12, on #212: a sidecar file)
-            from .matrix import about_name, matrix_about
+            from .matrix import matrix_about
             about = about_name(a.out)
             with open(about, "w", encoding="utf-8") as f:
-                f.write(matrix_about(net, os.path.basename(a.out)))
+                f.write(matrix_about(net, os.path.basename(a.out), absent_net=result.get("absent")))
             print(f"wrote {about}: what the matrix is, how it was made, and its 0 and NA cells")
     else:
         print(payload)
@@ -640,6 +741,11 @@ def _emit(a, net, skipped, extra, label, result):
     if a.steady_check and a.derivation == "steady":
         from .gui import STEADY_CHECK_CIRCULAR
         print(STEADY_CHECK_CIRCULAR, file=sys.stderr)
+    elif a.steady_check and not organism_rates:
+        # the arm this chain did not have: asked for, and no rate to score, so the run said nothing and
+        # the report said "on" (found in review, 2026-12-22). The search path's own sentence, verbatim.
+        from .gui import STEADY_NO_RATES_TO_CHECK
+        print(STEADY_NO_RATES_TO_CHECK, file=sys.stderr)
     elif a.steady_check and organism_rates:
         # a chemostat steady state is an independent test of the parameters: it satisfies A x = -(r - D)
         # and was never used to fit them (#125)
@@ -690,10 +796,18 @@ def _emit(a, net, skipped, extra, label, result):
                                                                           result.get("absent"))]
             except CannotConvert as e:
                 print(f"no image of gLV coefficients: {e}", file=sys.stderr)
+        # what the picture holds, as the CSV's run line reports it: an image of a study whose arcs all
+        # rest on a supernatant is a grid of cells with no value, and the line said only that it was
+        # written (found in review, 2026-12-22)
+        from .matrix import counts as matrix_counts
+        from .matrix import what_the_grid_holds
+        # ... in the same words as the matrix line, which had the self-arc clause this one lacked
+        held = ": " + what_the_grid_holds(matrix_counts(net))
         for path, what, image in images:
             with open(path, "w", encoding="utf-8") as f:
                 f.write(image)
-            print(f"wrote {what} as an image to {path}", file=sys.stderr)
+            print(f"wrote {what} as an image to {path}"
+                  + (held if what == "the adjacency matrix" else ""), file=sys.stderr)
 
     if a.to_r and organism_rates:
         from .matrix import glv_payload
@@ -753,17 +867,26 @@ def _emit(a, net, skipped, extra, label, result):
     if not net.edges and "reasons" not in result:        # a species search has said why already
         top = Counter(r.split(";")[0].strip() for _, r in skipped).most_common(1)
         why = f" Most common reason: {top[0][0]}." if top else ""
+        # The minimum-studies filter runs last and removes arcs that were derived and are above the
+        # threshold, so where it emptied the network the most common SKIP reason is no reason at all:
+        # `derive SMGDB00000024 --live --merge-arcs --min-studies 2` printed "non-positive auc" while the
+        # report two lines down recorded 89 arcs below the minimum (found in review, 2026-12-22; the
+        # search path reads it, and this path had its own copy of the sentence).
+        below = ((getattr(net, "meta", None) or {}).get("merge") or {}).get("below_min_studies") or 0
+        if below:
+            least = (net.meta.get("merge") or {}).get("min_studies", 1)
+            why = (f" The minimum-studies filter left out the {below} interaction(s) that reached it: "
+                   f"none rests on {least} or more studies. Use --min-studies 1 to see them.")
         # and the settings the reader changed that can empty a network on their own, which the page says
         # and the command line did not: `--spike-factor 1` is a legal value that empties it, so no
         # refusal applies, and the "most common reason" above is a line that is also present at the
         # defaults where the same study yields an arc. So the setting that did it was the one thing the
         # message did not mention (#250, the command-line half of #220).
-        import html as _html
-
+        # `command_line=True`, which this call did not pass: the tags were stripped here and the page's
+        # controls were left, so the sentence told a reader with no checkbox to "tick Merge arcs" (found
+        # in review, 2026-12-22, after the same defect was fixed in the search path's own call)
         from .gui import _settings_to_try
-        try_these = _html.unescape(_settings_to_try(_settings_of(a)))
-        for tag in ("<strong>", "</strong>"):
-            try_these = try_these.replace(tag, "")
+        try_these = _settings_to_try(_settings_of(a), command_line=True)
         why += try_these
         from .subcommunity import determined_any
         if a.derivation == "steady" and not determined_any(skipped):
@@ -775,11 +898,20 @@ def _emit(a, net, skipped, extra, label, result):
             # sentences about pairwise and drop-out designs were false here (found in a fifth review)
             print(f"\nNO interactions remain for {label}: the steady-state derivation determined rows, and the "
                   f"search's settings removed every arc (the lines above count them).{try_these}", file=sys.stderr)
+        elif getattr(a, "deriver", None):
+            # a plugged-in method derives from whatever ITS designs are, and this sentence named
+            # grownet's three, telling the author of a deriver that their own method reads co-cultures,
+            # drop-out designs and spent-medium runs (found in review, 2026-12-22)
+            print(f"\nNO interactions were derived for {label}: the network is empty.{why}\n"
+                  f"{a.deriver} derived nothing from these experiments. Which designs it reads is its "
+                  "own; the lines above are what it reported as skipped.", file=sys.stderr)
         else:
             print(f"\nNO interactions were derived for {label}: the network is empty.{why}\n"
-                  "grownet derives interactions from pairwise (two-member) co-cultures and from drop-out "
-                  "designs (a community plus the same community without one member); other larger "
-                  "communities yield nothing until a method suited to their design is chosen (see "
+                  "grownet derives interactions from pairwise (two-member) co-cultures, from drop-out "
+                  "designs (a community plus the same community without one member) and from "
+                  "spent-medium runs (one organism grown in another's cell-free supernatant, against the "
+                  "same organism in the plain medium on that carbon source); other larger communities "
+                  "yield nothing until a method suited to their design is chosen (see "
                   "docs/METHOD_NOTES.md).", file=sys.stderr)
     return 1 if no_rates else 0
 
@@ -836,7 +968,7 @@ def _validate_doc(a):
         for p in problems:
             print(f"  - {p}", file=sys.stderr)
         return 1
-    from .model import SCHEMA
+    from .model import KNOWN_SCHEMAS, SCHEMA, holds_one_evidence
     read = doc.get("schema")
     # The note belongs to /v0 alone: that is where `significance` is the corrected p-value. It moved to
     # -log10 of it in /v1, which is why the id moved then, and /v2 changed no field's meaning at all. The
@@ -845,8 +977,22 @@ def _validate_doc(a):
     # (found 2026-10-07).
     older = (" (schema grownet.interaction_network/v0: `significance` there is the corrected p-value, "
              "not -log10 of it)") if read == "grownet.interaction_network/v0" else ""
+    # The second field whose meaning the id carries: `evidence` holds ONE kind up to /v6 and a list of
+    # every kind the arc rests on from /v7. The note named `significance` for every older id, which is
+    # true of none of them after /v0 and silent about the field that actually differs, so a reader of a
+    # /v6 file was told the one thing worth knowing concerns `significance` and then read `evidence`
+    # expecting a list (found in review, 2026-12-21).
+    # BOTH clauses where both apply: `not older` suppressed this on /v0, the one id that already had a
+    # note, so a reader of the oldest files still read `evidence` expecting a list — the very failure the
+    # paragraph above describes (found in review, 2026-12-22).
+    if read in KNOWN_SCHEMAS and holds_one_evidence(read) and holds_one_evidence(read) != \
+            holds_one_evidence(SCHEMA):
+        evidence_note = (f"`evidence` there is ONE kind of evidence or null, where {SCHEMA} holds the "
+                         "list of every kind the arc rests on")
+        older = (f"{older[:-1]}; {evidence_note})" if older
+                 else f" (schema {read}: {evidence_note})")
     if read != SCHEMA and not older:
-        older = f" (schema {read}; `significance` means what it means in {SCHEMA})"
+        older = f" (schema {read}; every field means what it means in {SCHEMA})"
     print(f"valid: {a.file}{older}")
     # a field this version does not declare: the reader drops it, so the file is valid and the note is
     # the only place a misspelling or a newer version shows up at all
@@ -907,7 +1053,9 @@ def build_parser() -> argparse.ArgumentParser:
     what.add_argument("--no-cache", action="store_true",
                       help="read everything from mGrowthDB again, instead of reusing what an earlier run "
                            "read for a study whose uploadedAt has not changed. The kept responses live in "
-                           "the user cache directory (GROWNET_CACHE overrides it), never in the repository")
+                           "the user cache directory (GROWNET_CACHE overrides it), never in the "
+                           "repository. With --all it also derives live rather than reading the network "
+                           "derived once a day, which is itself up to 36 hours old")
     what.add_argument("--conditions", nargs="+", default=[], metavar="NAME",
                       help="media, experiment ids or study ids to look at (the page's second box): a medium "
                            "is matched as text against the medium name, the description and the experiment "
@@ -951,7 +1099,11 @@ def build_parser() -> argparse.ArgumentParser:
                                "the rows from the chemostat steady states of sub-communities (monocultures, "
                                "pairs, communities missing one member, any others) and reads continuous "
                                "cultures only (the page's Derivation setting)")
-    settings.add_argument("--metric", choices=["auc", "max", "growth_rate"], default="auc",
+    # No default here, as `--derivation` has none for the same reason: argparse's "auc" made a typed
+    # `--metric auc` indistinguishable from nothing typed, so gLV mode overrode it in silence while it
+    # announced `--metric max`, which is the asymmetry the announcement was added to close (found in
+    # review, 2026-12-22). `_resolve` fills it from the page's own default.
+    settings.add_argument("--metric", choices=["auc", "max", "growth_rate"], default=None,
                           help="the growth property compared: auc, the area under the curve (default); max, the "
                                "maximal abundance; or growth_rate, the maximum specific growth rate")
     settings.add_argument("--include-absent", action="store_true",
