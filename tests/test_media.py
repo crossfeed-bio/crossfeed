@@ -405,6 +405,27 @@ def test_a_concentration_the_rules_cannot_read_is_named_rather_than_dropped():
     assert media.unread_amount(other) == "10 mm", media.unread_amount(other)
 
 
+
+def test_a_stated_zero_is_not_an_amount_the_rules_failed_to_read():
+    """"0% linoleic acid" says the compound is absent, which is what a plain medium is, so the group the
+    run joined is already the right one and naming it sends a reader to check what is correct. Four of the
+    23 experiments the live corpus named were these, all of SMGDB00000014 and all its own controls
+    (measured 2026-12-31).
+    """
+    for arm in ("Growth of At on minimal medium with 0% linoleic acid",
+                "Growth of Ct on minimal medium with 0% oleic acid"):
+        # the rules read nothing here, which is the condition that reaches the note at all
+        assert media.alterations({"description": arm}) == ()
+        assert media.unread_amount({"description": arm}) == ""
+    # a zero is skipped and not a stop: an amount after it that the rules cannot read is still named
+    both = {"description": "Growth with 0% linoleic acid. Added to the base medium: 10 mM NH4Cl."}
+    assert media.alterations(both) == (), "the rules really do read nothing here"
+    assert media.unread_amount(both) == "10 mm"
+    # a number that merely begins with a zero is not a zero
+    assert media.unread_amount({"description": "mZMB with 0.1% [w/v] dextran alginate"}) == "0.1%"
+    assert media.unread_amount({"description": "mZMB with 0.5% [w/v] glucose"}) == "0.5%"
+
+
 def test_the_run_reports_the_experiment_whose_concentration_it_could_not_read():
     """The note has to reach the report, and as a note rather than a skip: the experiment is still used.
     Asserted through `select_experiments`, which every derivation calls, and before its own early return

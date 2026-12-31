@@ -31,9 +31,12 @@ Rules for this file:
   Wilkins-Chalgren, 3 organisms) and determines no row alone, and of the runs set aside 8 record no
   dilution rate, 8 do not record whether their end was perturbed, 7 hold no usable per-strain series and 5
   name no organism their study's records match.
-  **Found while measuring, not fixed:** of the amount notes `media.unread_amount` puts in the report, four
-  name a stated zero ("0%"). A stated zero means nothing was added, which is the plain medium, so grouping
-  that run with the plain medium is right and the note asks a reader to check what is already correct.
+  **Found while measuring, and fixed in the same pull request:** of the 23 amount notes
+  `media.unread_amount` put in the report, four named a stated zero, all of SMGDB00000014's "0% linoleic
+  acid" and "0% oleic acid" control arms. #155 item 3 had already settled that an addition needs an amount
+  above zero, in `alterations` and in `key_from_label`; the note was the one place in the module that did
+  not follow it, and it asked a reader to check a grouping that rule had already made correct. The note
+  now names 19 experiments in 4 studies, SMGDB00000014 dropping out of the list entirely.
 
 - 2026-12-22: **an eighth round: the arithmetic was right and the accounting of it was not.** All 146
   spent-medium arcs of the one spent-media study were rebuilt from the raw curves with numpy (strength,

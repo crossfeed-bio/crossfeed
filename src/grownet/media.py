@@ -251,10 +251,11 @@ def unread_amount(exp: dict) -> str:
 
     Only a description the rules read NOTHING from, which is the condition that puts the experiment in
     the plain medium's group. An experiment whose description states two changes and whose rules read one
-    is not named here: it has a key of its own and does not join that group, so it is not this bug. Live,
-    this names 23 experiments in 5 studies, among them "0% linoleic acid", a phosphate "reduced from 61.5
-    mM", "with the presence of mucin 0.25g/L", "+ 0.1% (w/v) dextran alginate" and "Added to the base
-    medium: chitin flakes, 10 mM NH4Cl" (measured 2026-12-29).
+    is not named here: it has a key of its own and does not join that group, so it is not this bug.
+    Neither is a stated zero, for the reason the loop below gives. Live, this names 19 experiments in 4
+    studies, among them a phosphate "reduced from 61.5 mM", "with the presence of mucin 0.25g/L", "+ 0.1%
+    (w/v) dextran alginate" and "Added to the base medium: chitin flakes, 10 mM NH4Cl" (measured
+    2026-12-31; it named 23 in 5 before the zeros came out, all four of them SMGDB00000014's controls).
     """
     description = " ".join((exp.get("description") or "").casefold().split())
     if not description or alterations(exp):
@@ -274,6 +275,16 @@ def unread_amount(exp: dict) -> str:
     # nothing about the second.
     for found in re.finditer(r"\d+(?:\.\d+)?\s*" + _UNIT + r"(?!\w)", description):
         number = re.match(r"\d+(?:\.\d+)?", found.group(0)).group(0)
+        # A STATED ZERO IS NOT AN UNREAD AMOUNT, and this module already holds that rule: #155 item 3
+        # settled that an addition needs an amount above zero, in `alterations` and in `key_from_label`,
+        # because SMGDB00000014's "0% linoleic acid" and "0% oleic acid" arms were becoming two media that
+        # do not exist. The note was the one place left that did not follow it: a stated zero says the
+        # compound is absent, which IS the plain medium, so the group this run joined is the right one and
+        # the note sent a reader to check what is already correct. Four of the 23 experiments the live
+        # corpus named were these, all of SMGDB00000014 and all its own controls, and the note now names
+        # 19 in 4 studies (measured 2026-12-31).
+        if float(number) == 0:
+            continue
         if not re.search(rf"(?<!\d){re.escape(number)}(?!\d)", base):
             return found.group(0)
     return ""

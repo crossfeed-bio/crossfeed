@@ -92,9 +92,11 @@ content.
   read is named in the report rather than dropped: such a description yields no alteration, which is also
   what a plain medium yields, so the experiment joined the plain medium's group and was compared against
   it with nothing saying so. The rules are not widened, because a guess at a concentration is worse than
-  no reading of one; the run names 23 experiments in 5 studies, among them a phosphate "reduced from
+  no reading of one; the run names 19 experiments in 4 studies, among them a phosphate "reduced from
   61.5 mM", "with the presence of mucin 0.25g/L" and "Added to the base medium: chitin flakes, 10 mM
-  NH4Cl". A concentration the medium's own name carries is not named. The number of settings gLV mode
+  NH4Cl". A concentration the medium's own name carries is not named, and neither is a stated zero: an
+  addition needs an amount above zero everywhere else in this module, so a run stating "0% linoleic
+  acid" belongs with the plain medium, which is where it already sat. The number of settings gLV mode
   writes is derived from the mode itself, where the help, the page and the README each said "five" by hand
   with nothing asserting it.
 - **A fourth review round: the counts, the statistics and one false negative** (#377). A species query
