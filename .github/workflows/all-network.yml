@@ -16,6 +16,17 @@ on:
         type: boolean
         default: false
 
+# WHO OPENED THE ALARM. Each alarm step below keys on a label, and for a release none asked who filed the
+# issue. So a green run closed an issue a PERSON had filed under one of these labels, leaving "Published
+# again" on it, and an alarm that found such an issue open commented "Again" on it instead of opening its
+# own (#380, Craig's agent, who found the first direction; the second is the same cause the other way
+# round). The workflow posts as the Actions app, so this filter returns its own issues and the three labels
+# stay free for people to use. Declared once here and inherited by every step, rather than six times, so
+# that the next reader answers "do all the reads filter?" in one place and a change cannot reach five of
+# the six (Craig's agent on the pull request, 2027-01-01).
+env:
+  ALARMS: app/github-actions
+
 permissions:
   contents: read
 
@@ -66,14 +77,6 @@ jobs:
         if: always() && steps.describe.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
-          # WHO OPENED THE ALARM. Each step below keys on a label, and for a release none asked who
-          # filed the issue. So a green run closed an issue a PERSON had filed under one of these
-          # labels, leaving "Published again" on it, and an alarm that found such an issue open
-          # commented "Again" on it instead of opening its own (#380, Craig's agent, who found the
-          # first direction; the second is the same cause the other way round). The workflow posts as
-          # the Actions app, so this filter returns its own issues and the three labels stay free for
-          # people to use.
-          ALARMS: app/github-actions
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           gh label create all-network-description-stale --color FBCA04 --force \
@@ -88,7 +91,6 @@ jobs:
         if: always() && steps.describe.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
-          ALARMS: app/github-actions
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           for n in $(gh issue list --author "$ALARMS" --label all-network-description-stale --state open --json number -q '.[].number'); do
@@ -107,7 +109,6 @@ jobs:
         if: failure() && steps.live.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
-          ALARMS: app/github-actions
           OUTCOME: ${{ steps.live.outputs.outcome }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -128,7 +129,6 @@ jobs:
         if: always() && steps.live.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
-          ALARMS: app/github-actions
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           for n in $(gh issue list --author "$ALARMS" --label live-check-failed --state open --json number -q '.[].number'); do
@@ -142,7 +142,6 @@ jobs:
         if: failure() && steps.publish.outcome != 'success'
         env:
           GH_TOKEN: ${{ github.token }}
-          ALARMS: app/github-actions
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           gh label create all-network-failed --color B60205 --force \
@@ -157,7 +156,6 @@ jobs:
         if: always() && steps.publish.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
-          ALARMS: app/github-actions
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           for n in $(gh issue list --author "$ALARMS" --label all-network-failed --state open --json number -q '.[].number'); do

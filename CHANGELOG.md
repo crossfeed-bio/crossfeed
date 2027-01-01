@@ -30,7 +30,8 @@ content.
   The same report found that the daily workflow's three alarms keyed on a label and asked nobody who
   filed the issue, so a green run closed an issue a person had filed under one of those labels and an
   alarm commented on a person's issue instead of opening its own. Each of the six reads now filters by
-  author, and a test fails if a seventh is added without it.
+  author, from one declaration the whole workflow shares, and a test fails if a seventh is added without
+  it.
 
 - **An mGrowthDB outage no longer opens an issue saying an arc broke a property** (#353). The live check
   reads an arc's curves back when that arc carries no partner abundance, to see whether they are too

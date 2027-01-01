@@ -378,9 +378,13 @@ def test_every_alarm_the_workflow_reads_is_one_the_workflow_itself_filed():
     reads = [ln.strip() for ln in wf.splitlines() if "gh issue list" in ln]
     assert len(reads) == 6, "three alarms, each deciding whether one is open and each closing its own"
     assert all('--author "$ALARMS"' in ln for ln in reads), reads
-    # the author is the Actions app, which is what `gh` reports as the login of an issue this workflow
-    # filed, and it is declared in the env of every step that reads rather than inline six times
-    assert wf.count("ALARMS: app/github-actions") == 6
+    # The author is the Actions app, which is what `gh` reports as the login of an issue this workflow
+    # filed. It is declared ONCE, in the workflow's own env, and every step inherits it: six copies would
+    # be a value that gets changed five times, and a read whose filter silently stopped matching goes
+    # back to swallowing alarms, which is the direction of this bug that nobody sees (Craig's agent on
+    # the pull request, 2027-01-01). So one declaration, and no step of its own.
+    assert wf.count("ALARMS: app/github-actions") == 1
+    assert "env:\n  ALARMS: app/github-actions\n" in wf, "declared at the workflow level, not in a step"
 
 
 def test_main_publishes_nothing_when_the_floor_refuses(tmp_path, monkeypatch):

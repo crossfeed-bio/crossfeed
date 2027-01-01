@@ -32,9 +32,12 @@ Rules for this file:
   filed under `all-network-failed` or `live-check-failed`, and, in the direction the report did not
   name, an alarm reading `.[0].number` under its own label found a person's issue and commented "Again"
   on it instead of opening its own. All six reads now pass `--author "$ALARMS"` (`app/github-actions`,
-  which is what `gh` reports as the login of an issue the workflow filed), declared in each step's env
-  rather than inline. `tests/test_publish_all.py` pins the rule for all six, so a seventh read added
-  without the filter fails the build.
+  which is what `gh` reports as the login of an issue the workflow filed), declared ONCE in the
+  workflow's own `env:` and inherited by every step: six copies are a value that gets changed five times,
+  and a read whose filter stops matching goes back to swallowing alarms, which is the direction of this
+  bug nobody sees (Craig's agent on the pull request, 2027-01-01).
+  `tests/test_publish_all.py` pins both, the filter on all six reads and the single declaration, so a
+  seventh read added without the filter fails the build.
 
 - 2026-12-20: **a stated carbon source now tells two media apart** (#355, the first task of the
   spent-medium feature #354). `media.alterations` could not read a concentration written as "2% (w/v)
