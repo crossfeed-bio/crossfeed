@@ -110,7 +110,7 @@ def test_replicate_comparison_carries_uncertainty_onto_every_edge():
     assert ba["se"] == pytest.approx(SPREAD / math.sqrt(2), abs=1e-4)
     assert (ba["n_with"], ba["n_without"]) == (2, 2)
     assert ba["outcome"] == "quantified" and ba["metric"] == "auc"
-    assert ba["evidence"] == "biculture" and ba["quality"] == []
+    assert ba["evidence"] == ["biculture"] and ba["quality"] == []
     # no spike note, and what each side started at, which every replicate-form arc says (#297); not pinned
     # as the only note, which would forbid the next one (Craig's agent)
     assert not any("spike" in n for n in ba["notes"])
@@ -302,8 +302,15 @@ def test_output_meta_records_the_statistics_and_the_absence_rule():
     assert meta["absence"]["absent"] == 1
     _, conservative = output_meta(records, correction="by", include_absent=True)
     assert "Benjamini-Yekutieli" in conservative["statistics"]["correction"]
-    # the no-growth rule's numbers travel with the network, since the obligate count depends on them (#37)
-    assert (meta["no_growth"]["alpha"], meta["no_growth"]["obligate"], meta["no_growth"]["abolished"]) == (0.0, 0, 0)
+    # the no-growth rule's numbers travel with the network, since the obligate count depends on them (#37).
+    # This module runs with the rule OFF (alpha 0, above), and a count beside "applied": false reads as a
+    # measurement of a rule that censored nothing, which is what `_no_growth_meta` exists to prevent: the
+    # live --no-growth-alpha 0 run reported 3 obligate and 8 abolished arcs in that block, every one of
+    # them censored by a non-positive metric instead (found in review, 2026-12-22)
+    assert meta["no_growth"]["alpha"] == 0.0 and meta["no_growth"]["applied"] is False
+    assert "obligate" not in meta["no_growth"] and "abolished" not in meta["no_growth"]
+    assert meta["no_growth"]["censored_without_the_rule"] == {"obligate": 0, "abolished": 0}
+    assert "switched off" in meta["no_growth"]["why"]
     _, chosen = output_meta(records, no_growth_alpha=0.01, no_growth_factor=4.0, include_absent=True)
     assert (chosen["no_growth"]["alpha"], chosen["no_growth"]["factor"]) == (0.01, 4.0)
 
@@ -385,7 +392,7 @@ def test_a_dropout_design_gives_the_hand_computed_arcs():
     assert arcs[(B, A)]["strength"] == pytest.approx(0.0) and arcs[(B, A)]["sd"] == pytest.approx(1.0)
     assert arcs[(B, C)]["strength"] == pytest.approx(-2.0)      # log2 10, 20 against log2 40, 80
     for (source, _), arc in arcs.items():
-        assert arc["evidence"] == "dropout" and arc["community"] == sorted([_gs(A), _gs(B), _gs(C)])
+        assert arc["evidence"] == ["dropout"] and arc["community"] == sorted([_gs(A), _gs(B), _gs(C)])
         assert arc["quality"] == [] and arc["cautions"] == ["two_replicates"]
         drop = "without C" if source == C else "without B"
         assert arc["condition"] == drop and arc["experiments"] == ["E_full", "E_" + drop]
@@ -402,7 +409,7 @@ def test_dropout_arcs_share_the_absence_rule_and_the_network_contract():
     assert status == {(C, A): "present", (B, A): "absent", (C, B): "absent", (B, C): "present"}
     net = records_to_network(edges)
     assert net.validate() == []
-    assert all(e.evidence == "dropout" and e.experiments for e in net.edges)
+    assert all(e.evidence == ("dropout",) and e.experiments for e in net.edges)
 
 
 def test_full_community_experiments_under_identical_conditions_are_pooled():
@@ -446,8 +453,8 @@ def test_dropout_designs_can_be_switched_off():
     client.curves.update(mono[0].curves)
     with_dropout, _ = interactions_from_replicates(client, study, exps + mono[2])
     without, skipped = interactions_from_replicates(client, study, exps + mono[2], dropout=False)
-    assert {r["evidence"] for r in with_dropout} == {"biculture", "dropout"}
-    assert [r for r in with_dropout if r["evidence"] == "biculture"] == without
+    assert {tuple(r["evidence"]) for r in with_dropout} == {("biculture",), ("dropout",)}
+    assert [r for r in with_dropout if r["evidence"] == ["biculture"]] == without
     assert any("drop-out designs switched off" in reason for _, reason in skipped)
 
 
@@ -816,7 +823,10 @@ def test_arcs_whose_signs_disagree_are_not_merged():
 def test_an_absent_arc_stays_separate_and_a_drop_out_makes_the_merge_possibly_indirect():
     edges, _ = merge_parallel([_arc(1.0), _arc(2.0, evidence="dropout"), _arc(0.1, status="absent")])
     merged = [e for e in edges if e.get("merged_arcs")]
-    assert len(edges) == 2 and merged[0]["strength"] == 1.5 and merged[0]["evidence"] == "dropout"
+    # the merged arc keeps every kind it rests on, in EVIDENCE order (Karoline, 2026-12-21): it had
+    # named the drop-out alone, and a reader was never told the co-culture arc was in there too
+    assert len(edges) == 2 and merged[0]["strength"] == 1.5
+    assert merged[0]["evidence"] == ["biculture", "dropout"]
     assert any(e["status"] == "absent" and not e.get("merged_arcs") for e in edges)
 
 
@@ -1192,10 +1202,16 @@ def test_a_replicate_form_arc_says_what_each_side_started_at():
     records, _ = interactions_from_replicates(client, study, exps)
     arcs = _by_arc(records)
     on_a = " ".join(arcs[(C, A)]["notes"])
-    assert "started at 2" in on_a and "in the full community and 1 without " + C in on_a
+    # "the source", not mGrowthDB's string for the removed member: the arc line, the page, the matrix and
+    # the rates table name a node once, and this clause named the record instead, so an All report said
+    # "Bacteroides thetaiotaomicron Cato VIP 5482 -> ..." and then "without Bacteroides thetaiotaomicron
+    # VPI-5482" of one organism, where mGrowthDB spells one taxon two ways across two studies (found in
+    # review, 2026-12-22). The arc this note sits under names the source already.
+    assert "started at 2" in on_a and "in the full community and 1 without the source" in on_a
+    assert C not in on_a.split("started at")[1]
     assert "a factor of 2.00" in on_a and "did not begin at the same density" not in on_a
     on_c = " ".join(arcs[(B, C)]["notes"])
-    assert "in the full community and 5 without " + B in on_c and "a factor of 5.00" in on_c
+    assert "in the full community and 5 without the source" in on_c and "a factor of 5.00" in on_c
     assert "so the two sides of this comparison did not begin at the same density" in on_c
 
 
@@ -1220,3 +1236,128 @@ def test_a_side_with_no_first_value_says_its_starting_density_could_not_be_read(
     assert note.startswith(f"the starting density of {A} could not be compared in the co-culture")
     (fine,) = start_note([rep(1.0)], [rep(2.0)], A, "in the co-culture", "in the monocultures")
     assert fine.startswith("started at 1 Cells/mL in the co-culture and 2 in the monocultures")
+
+
+from grownet import derive  # noqa: E402
+
+
+def test_a_node_that_pools_several_strains_carries_one_name_whatever_order_they_come_in():
+    """The name of such a node is the species the strains share, written as the records write it.
+
+    Three strains of SMGDB00000024 share taxon 216816, and the node took the first strain's name, so arcs
+    of D4 and SC664 named M12 (found in review, 2026-12-21). The first fix named every strain for its OWN
+    species, which leaves a node whose records disagree about the species with two names and the first
+    record winning again, and it took the name from `genus_species`, a lowercased matching key, which
+    labelled nine "CD Strain 29x" records "Cd strain" (found in review, 2026-12-22).
+    """
+    def study(*names):
+        return [{"experimentId": "E1", "bioreplicates": [],
+                 "communityStrains": [{"name": n, "NCBId": t} for n, t in names]}]
+
+    pooled = derive.strain_identities(study(("Bifidobacterium longum M12", "216816"),
+                                            ("Bifidobacterium longum D4", "216816"),
+                                            ("Bifidobacterium longum subsp. suis SC664", "216816")), [])
+    assert {i["name"] for i in pooled.values()} == {"Bifidobacterium longum"}
+    # a strain of its own is not renamed: it keeps the name mGrowthDB holds
+    alone = derive.strain_identities(study(("Bifidobacterium longum M12", "216816"),
+                                           ("Bifidobacterium bifidum JCM 1254", "398514")), [])
+    assert all(not i.get("name") for i in alone.values()), alone
+    # the records' own spelling, not the lowercased key the matching runs on
+    cd = derive.strain_identities(study(*[(f"CD Strain 29{d}", "") for d in (1, 2, 3)]), [])
+    assert {i["name"] for i in cd.values()} == {"CD Strain"}
+    brackets = derive.strain_identities(study(("[Clostridium] innocuum I46", ""),
+                                              ("[Clostridium] innocuum YL32", "")), [])
+    assert {i["name"] for i in brackets.values()} == {"[Clostridium] innocuum"}
+    # and where one taxon id holds two species (411483 is both F. prausnitzii A2-165 and F. duncaniae
+    # A2-165 in mGrowthDB) the label says both, the same way whichever record comes first
+    pair = [("Faecalibacterium prausnitzii A2-165", "411483"), ("Faecalibacterium duncaniae A2-165", "411483")]
+    both = "Faecalibacterium duncaniae or Faecalibacterium prausnitzii"
+    assert {i["name"] for i in derive.strain_identities(study(*pair), []).values()} == {both}
+    assert {i["name"] for i in derive.strain_identities(study(*reversed(pair)), []).values()} == {both}
+
+
+def test_a_refused_spent_medium_run_is_named_by_its_experiment_id_as_well():
+    """The id is the key mGrowthDB is addressed by, and a refusal is a line for whoever will fix the data.
+
+    A derived arc prints its experiment ids; a refusal printed the experiment's name alone, so the one
+    line a curator would act on could not be looked up (found in review, 2026-12-22).
+    """
+    strains = ({"name": "Bifidobacterium bifidum JCM 1254", "NCBId": 398514},
+               {"name": "Bacteroides thetaiotaomicron VPI-5482", "NCBId": 818},
+               {"name": "Bifidobacterium longum subsp. infantis ATCC 15697", "NCBId": 391904})
+    exp = {"id": "EMGDB000001264", "name": "VPI5482_in_JCM1254_LNnT",
+           "description": ("Bacteroides thetaiotaomicron VPI-5482 was cultured in carbon-free mZMB and "
+                           "cell-free supernatant of Bifidobacterium bifidum JCM 1254 grown on lactose "
+                           "(ratio 1:1)."),
+           "communityStrains": [strains[2]], "bioreplicates": []}
+    # the study's own strain records, which `spent_designs` reads from the experiments it is given
+    roster = {"id": "EMGDB000001162", "name": "MonoCulture_JCM1254_LAC", "description": "",
+              "communityStrains": list(strains), "bioreplicates": []}
+    skipped = []
+    derive.spent_designs([exp, roster], "auc", skipped)
+    named = [(what, why) for what, why in skipped if "VPI5482_in_JCM1254_LNnT" in what]
+    assert len(named) == 1, skipped
+    what, why = named[0]
+    assert "EMGDB000001264" in what, what
+    assert "disagree" in why, why
+
+
+def test_a_node_id_does_not_depend_on_which_experiment_the_api_listed_first():
+    """The round-3 label fix took the input-order dependence off a node's NAME and left it on its ID: the
+    first record of a name won, so a name recorded with a taxon id in one experiment and with NCBId null
+    in another landed on `ncbi:216816` or on `bifidobacterium longum` depending on the order. The id is
+    what merges arcs across studies and what a reader cites, so the two orders were two networks. No name
+    in mGrowthDB carries two taxon values today (checked over all 32 studies), so this is latent (found in
+    review, 2026-12-22)."""
+    from grownet.derive import strain_identities
+    exps = [{"communityStrains": [{"name": "Bifidobacterium longum", "NCBId": 216816}]},
+            {"communityStrains": [{"name": "Bifidobacterium longum", "NCBId": None}]}]
+    first = strain_identities(exps, [])["Bifidobacterium longum"]
+    second = strain_identities(exps[::-1], [])["Bifidobacterium longum"]
+    assert first == second, (first, second)
+    assert first["id"] == "ncbi:216816", "the recorded id wins over a record that carries none"
+    # the control: a name recorded with no id anywhere is still keyed by genus and species
+    none = strain_identities([exps[1]], [])["Bifidobacterium longum"]
+    assert none["id"] == "bifidobacterium longum" and none["taxon_id"] == ""
+
+
+def test_a_shared_node_does_not_name_one_organism_twice_over_a_bracketed_genus():
+    """mGrowthDB writes "[Clostridium] innocuum" where the genus is disputed and "Clostridium innocuum I46"
+    in a description, and `derive.genus_species` keeps the brackets (only `spent._genus_species` strips
+    them). Two records of one organism under one taxon id, one bracketed and one not, therefore made the
+    label "[Clostridium] innocuum or Clostridium innocuum" (found in review, 2026-12-22)."""
+    from grownet.derive import strain_identities
+    exps = [{"communityStrains": [{"name": "[Clostridium] innocuum I46", "NCBId": 1522}]},
+            {"communityStrains": [{"name": "Clostridium innocuum I46", "NCBId": 1522}]}]
+    label = strain_identities(exps, [])["Clostridium innocuum I46"]["name"]
+    assert label == "Clostridium innocuum", label
+    # the control: two genuinely different species under one id are still both named
+    two = [{"communityStrains": [{"name": "Faecalibacterium prausnitzii A2-165", "NCBId": 411483}]},
+           {"communityStrains": [{"name": "Faecalibacterium duncaniae A2-165", "NCBId": 411483}]}]
+    assert strain_identities(two, [])["Faecalibacterium duncaniae A2-165"]["name"] == \
+        "Faecalibacterium duncaniae or Faecalibacterium prausnitzii"
+
+
+def test_a_node_id_does_not_depend_on_experiment_order_when_one_name_carries_two_taxon_ids():
+    """The tie-break preferred an id over a null, which left the harder pair -- one name given two
+    DIFFERENT ids -- resting on which experiment the API listed first, and a node id is what merges arcs
+    across studies and what a reader cites (found in review, 2026-12-22). No name in mGrowthDB carries
+    two ids today, so this is latent; the rule is the smallest id, which is an answer and not an order.
+    """
+    from grownet.derive import strain_identities
+
+    def ids(experiments):
+        return strain_identities(experiments, [])["Bifidobacterium longum"]
+
+    two = [{"communityStrains": [{"name": "Bifidobacterium longum", "NCBId": 391904}]},
+           {"communityStrains": [{"name": "Bifidobacterium longum", "NCBId": 216816}]}]
+    assert ids(two) == ids(list(reversed(two)))
+    assert ids(two)["id"] == "ncbi:216816", "the smallest id, whichever came first"
+    # numerically smallest, not alphabetically: "99" sorts before "100" as text and after it as a number
+    small = [{"communityStrains": [{"name": "Bifidobacterium longum", "NCBId": 99}]},
+             {"communityStrains": [{"name": "Bifidobacterium longum", "NCBId": 100}]}]
+    assert ids(small)["id"] == ids(list(reversed(small)))["id"] == "ncbi:99"
+    # and an id still beats a null, which is the pair the rule was written for
+    null = [{"communityStrains": [{"name": "Bifidobacterium longum", "NCBId": None}]},
+            {"communityStrains": [{"name": "Bifidobacterium longum", "NCBId": 216816}]}]
+    assert ids(null)["id"] == ids(list(reversed(null)))["id"] == "ncbi:216816"

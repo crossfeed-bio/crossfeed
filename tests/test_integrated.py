@@ -1328,3 +1328,46 @@ def test_fitted_plateaus_of_one_unit_by_two_techniques_are_not_pooled():
         ((row, why),) = got["capacity_left_out"]
         assert why.startswith("its plateau is in Cells/mL by 16s, and this organism's capacity is taken from "
                               "Cells/mL by fc, which has more time points (12 against 7)")
+
+
+def test_an_integrated_arc_names_a_pooled_node_for_the_species_its_strains_share():
+    """One node, one name, whichever derivation produced the arc.
+
+    `derive` names such a node for the species (found in review, 2026-12-21, after arcs of three B. longum
+    strains all said M12); this deriver built its names from the raw strain name, so the same node read as
+    one species on the replicate comparison and as the first strain seen here (found in review,
+    2026-12-22). No study yields integrated arcs through a pooled node today.
+    """
+    from test_growth_rates import _client, _co, _mono
+
+    from grownet.integrated import IntegratedDeriver
+    longum, bifidum = "Bifidobacterium longum M12", "Bifidobacterium bifidum JCM 1254"
+    sibling = "Bifidobacterium longum D4"
+    r = [0.4, 0.3]
+    A = [[-4.0e-10, 2.0e-10], [0.0, -3.0e-10]]
+    mono_a = _simulate([0.4], [[-4.0e-10]], [1.0e7])
+    mono_b = _simulate([0.3], [[-3.0e-10]], [5.0e8])
+    co = _simulate(r, A, [1.0e7, 5.0e8])
+
+    def series(times, values, which=0):
+        return [(t, row[which], None) for t, row in zip(times, values, strict=True)]
+
+    def taxon(exp, by_name):
+        for strain in exp["communityStrains"]:
+            strain["NCBId"] = by_name[strain["name"]]
+        return exp
+
+    ids = {longum: 216816, sibling: 216816, bifidum: 398514}
+    client = _client({(1, longum): series(*mono_a), (2, bifidum): series(*mono_b),
+                      (3, longum): series(*co, 0), (3, bifidum): series(*co, 1)})
+    exps = [taxon(_mono("E1", longum, [(1, "r1")]), ids),
+            taxon(_mono("E2", bifidum, [(2, "r1")]), ids),
+            taxon(_co("E3", longum, bifidum, [(3, "r1")]), ids),
+            # the sibling strain, which gives this node its second name and no curves of its own
+            taxon(_mono("E4", sibling, []), ids)]
+    records, _skipped = IntegratedDeriver(client=client).derive({"id": "S1"}, exps)
+    # two strains share taxon 216816, so the id is refused as a join key and the node is keyed by name
+    arcs = [a for a in records if a.get("target") == "bifidobacterium longum"]
+    assert arcs, records
+    assert {a["target_name"] for a in arcs} == {"Bifidobacterium longum"}, arcs
+    assert all(a["source_name"] == bifidum for a in arcs), arcs

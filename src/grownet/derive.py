@@ -25,10 +25,15 @@ import re
 from collections import Counter
 from statistics import mean, median
 
+from . import interaction, rates, spent
 from . import media as media_rules
-from . import rates
 from . import selection as selecting
-from .adapter import UNREAD, culture_trace_replicates, replicates_for_experiment
+from .adapter import (
+    UNREAD,
+    culture_trace_replicates,
+    ratio_trace_replicates,
+    replicates_for_experiment,
+)
 from .growth import (
     SPIKE_FACTOR,
     GrowthCurve,
@@ -51,7 +56,7 @@ from .interaction import (
 )
 from .interaction import DROPOUT as DROPOUT_EVIDENCE
 from .mgrowthdb import MGrowthDBClient, MGrowthDBError
-from .model import MERGED_MEDIUM_UNRECORDED, genus_name
+from .model import MERGED_MEDIUM_UNRECORDED, as_evidence, genus_name
 from .stats import CORRECTIONS, welch
 
 
@@ -70,6 +75,14 @@ def _members(exp: dict) -> list:
 REPLICATE_METHOD = ("crossfeed replicate v1: mean log2({metric} in co-culture) minus mean log2({metric} in "
                     "monoculture) over replicate sets; absent when |mean| < k * sd; Welch's t-test "
                     "reported and corrected for multiple testing, not used to decide")
+# The same comparison on a spent-medium run, where there is NO co-culture and no monoculture of two: every
+# such arc carried the sentence above, which says the number is a co-culture against a monoculture, into
+# the JSON, GraphML, the Cytoscape import and the matrix README, while every other surface of the tool
+# said the source was never in the vessel (found in review, 2026-12-21).
+SPENT_METHOD = ("crossfeed replicate v1 (spent medium): mean log2({metric} in the source's cell-free "
+                "supernatant) minus mean log2({metric} in the plain medium on the same carbon source) "
+                "over replicate sets, with the source absent from the vessel; absent when |mean| < k * sd; "
+                "Welch's t-test reported and corrected for multiple testing, not used to decide")
 PRESENT, ABSENT = "present", "absent"
 ABSENCE_THRESHOLD = 1.0    # k: absent when |log2 mean| < k * sd. k = 1 is the mean plus or minus sd rule
 # What a network says about its own statistics. These are the **specified comparison's**: a derivation
@@ -90,6 +103,13 @@ NON_BATCH = "non_batch"
 # a continuous culture compared on a metric that suits it: shown, with the mode named (Karoline, 2026-10-03)
 CONTINUOUS_CULTURE = "continuous_culture"
 BATCH = "batch"           # the only cultivation mode derived by default (Karoline, #42)
+# No caution marks a comparison whose curves are a whole-culture proxy. One was built on 2026-12-20 for the
+# last clause of Karoline's decision of that day, "flag each such arc so a reader sees the proxy", and she
+# removed it on 2026-12-21, having seen what it flagged: "Spent-medium is the only evidence type that can
+# work with OD, no other evidence type accepts it. We have an attribute already that lists the technique.
+# In addition, spent-medium experiments are usually carried out with OD, so this flag would become
+# redundant with spent-medium evidence." The arc's `technique` field, which she asked for on #305, says
+# what the curves were, and the report names it for these arcs (#371).
 
 
 def cultivation(exp: dict) -> str:
@@ -224,6 +244,25 @@ def _batch_only(exps, include_non_batch: bool, skipped, metric: str = "auc") -> 
     return kept
 
 
+def _note_unread_amounts(exps, skipped) -> None:
+    """Name every experiment whose description states a concentration this run read no alteration from.
+
+    Such a description gave an empty set of alterations, which is also what a plain medium gives, so the
+    experiment joined the plain medium's group and was compared against it with nothing saying so (#362,
+    where a bracket between the amount and the compound did it). The rules are not widened here: a guess
+    at a concentration is worse than no reading of it. The run says what it could not read instead, and
+    the experiment is still used, so this is a note in the report and not a skip (asked for in review,
+    2026-12-29).
+    """
+    for exp in exps or ():
+        amount = media_rules.unread_amount(exp)
+        if amount:
+            skipped.append((exp.get("name", "") or _exp_id(exp),
+                            f"its description states {amount} and this run read no change to the medium "
+                            "from it, so it was grouped with the plain medium. Check the description "
+                            "against the group this arc rests on"))
+
+
 def select_experiments(exps, selection, skipped, before=None, study_id="") -> list:
     """The experiments a selection asks for, with the monocultures a kept comparison needs.
 
@@ -234,6 +273,7 @@ def select_experiments(exps, selection, skipped, before=None, study_id="") -> li
 
     An empty selection keeps everything.
     """
+    _note_unread_amounts(exps, skipped)
     if selecting.empty(selection):
         return list(exps)
     kept = [e for e in exps if selecting.matches(e, selection)]
@@ -339,8 +379,21 @@ def strain_identities(exps, skipped) -> dict:
         for strain in exp.get("communityStrains", []):
             name = strain.get("name", "")
             taxon = None if strain.get("NCBId") is None else str(strain["NCBId"])
+            # The first record of a name wins, EXCEPT over a record that carries no taxon id: one name
+            # recorded with an id in one experiment and with NCBId null in another landed on a different
+            # node depending on which experiment the API listed first, and the node id is what merges arcs
+            # across studies and what a reader cites. No name in mGrowthDB does this today (checked over
+            # all 32 studies), so this changes nothing live (found in review, 2026-12-22).
+            # and over a record whose id is LARGER, where two ids are given to one name: preferring an
+            # id over a null left that pair order-dependent, which is the property this rule exists to
+            # remove, so the rule is the smallest id and not the first record. No name in mGrowthDB
+            # carries two ids today, and none carries an id and a null (checked over all 1332
+            # experiments and 128 strain names), so this changes nothing live (found in review,
+            # 2026-12-22).
             if name in identities:
-                continue
+                here = identities[name].get("taxon_id") or ""
+                if taxon is None or (here and (len(here), here) <= (len(taxon), taxon)):
+                    continue       # (length, text) is numeric order for a digit string, and total for any
             if taxon is not None and taxon not in ambiguous:
                 identities[name] = {"id": f"ncbi:{taxon}", "taxon_id": taxon, "species": genus_species(name),
                                     "identity": NCBI, "taxon_id_refused": ""}
@@ -351,6 +404,39 @@ def strain_identities(exps, skipped) -> dict:
                 identities[name] = {"id": genus_species(name), "taxon_id": taxon or "",
                                     "species": genus_species(name), "identity": BY_NAME,
                                     "taxon_id_refused": refused}
+    # A node that stands for SEVERAL strains is named for what they share, not for the first one seen.
+    # mGrowthDB gives taxon 216816 to three strains of SMGDB00000024 (D4, M12 and SC664), so the three are
+    # one node, and it took the name "Bifidobacterium longum M12": every arc of D4 and of SC664 then named
+    # M12, and in the spent-medium report the same line named M12 three times and D4 once, for a run whose
+    # description says D4 grew (14 of that study's arcs; found in review, 2026-12-21). The strains are in
+    # `taxon_id_refused`, the run's own organism in the arc's start note, and its condition names it too.
+    shared = {}
+    for name, info in identities.items():
+        shared.setdefault(info["id"], []).append(name)
+    for names in shared.values():
+        if len(names) <= 1:
+            continue
+        # ONE name per node, not one per strain: `info["species"]` is each strain's own species, so a taxon
+        # id that mGrowthDB gives to two names of different species (411483 is Faecalibacterium prausnitzii
+        # A2-165 and F. duncaniae A2-165) wrote two names on one node and whichever record came first won
+        # — the input-order dependence this is here to remove. Where they disagree the label says both
+        # (found in review, 2026-12-22).
+        #
+        # And the species AS THE RECORDS WRITE IT, not `genus_species`'s lowercased key: that key is for
+        # matching, and capitalizing it turned SMGDB00000025's nine "CD Strain 29x" records into a node
+        # labelled "Cd strain" and a bracketed genus into "[clostridium] innocuum".
+        # keyed on the species with the brackets mGrowthDB writes around a disputed genus removed, as
+        # `spent._genus_species` does: two records of one organism, one "[Clostridium] innocuum I46" and
+        # one "Clostridium innocuum I46" under one taxon id, otherwise named it twice in one label
+        # (found in review, 2026-12-22; mGrowthDB writes the bracketed form in SMGDB00000022 today)
+        written = {}
+        for name in sorted(names):
+            info = identities[name]
+            written.setdefault(info["species"].replace("[", "").replace("]", ""),
+                               " ".join((name or "").split()[:2]))
+        label = " or ".join(written[k] for k in sorted(written))
+        for name in names:
+            identities[name]["name"] = label
     return identities
 
 
@@ -662,6 +748,16 @@ def monoculture_rates(client, exps, wanted=None, rate_method: str = None, window
         members = _members(exp)
         if len(members) != 1:
             continue
+        if spent.donor_phrase(exp):
+            # a recipient grown in a donor's cell-free supernatant is one strain in the vessel and is not
+            # that organism's monoculture: its rate and its plateau are the spent medium's, not the
+            # organism's own, and r_i and the capacity are read as the organism's (#358). Measured when
+            # this went in: the one such study, SMGDB00000024, gives no rate at all, since its curves are
+            # culture-level optical density, so nothing published moves
+            skipped.append((f"{members[0]} [{exp.get('name', '') or _exp_id(exp)}]",
+                            "grown in another organism's spent medium, so not a monoculture of its own: "
+                            "no growth rate and no carrying capacity from it"))
+            continue
         name = members[0]
         node = _identity(identities, name)
         if wanted is not None and node["id"] not in wanted:
@@ -675,7 +771,11 @@ def monoculture_rates(client, exps, wanted=None, rate_method: str = None, window
         if culture_level:
             replicates, skips = culture_trace_replicates(client, exp, name)
         skipped += skips
-        entry = found.setdefault(node["id"], {"name": name, "values": [], "unit": "", "replicates": [],
+        # the node's own name where several strains share it, as the arcs and the matrix label it: the
+        # raw name would print one strain's rate line under that strain while its arcs read as the
+        # species (found in review, 2026-12-22; no such node yields a rate today)
+        entry = found.setdefault(node["id"], {"name": node.get("name") or name,
+                                              "values": [], "unit": "", "replicates": [],
                                               "method": method, "lag_method": rates.LAG_METHOD,
                                               "lags": [], "capacity_by_medium": {},
                                               "capacity_left_out": [], "starts": [], "sources": {}})
@@ -1216,8 +1316,9 @@ def bounded_strength(c: dict) -> tuple:
 
 
 def _record(source: str, target: str, c: dict, method: str, quality: list, cautions: list, notes: list,
-            cond: str, evidence: str, community, experiments, study_id, study_meta, identities=None,
-            mode: str = BATCH, medium: str = "", partner: dict = None, capacity: dict = None) -> dict:
+            cond: str, evidence, community, experiments, study_id, study_meta, identities=None,
+            mode: str = BATCH, medium: str = "", partner: dict = None, capacity: dict = None,
+            collection_time: str | None = None) -> dict:
     """One edge record from a comparison `c` (mean, sd, se, n_with, n_without, outcome, with_log2,
     without_log2), the shape `records_to_network` reads.
 
@@ -1233,8 +1334,8 @@ def _record(source: str, target: str, c: dict, method: str, quality: list, cauti
     identities = identities or {}
     src, tgt = _identity(identities, source), _identity(identities, target)
     return {
-        "source": src["id"], "source_name": source,
-        "target": tgt["id"], "target_name": target,
+        "source": src["id"], "source_name": src.get("name") or source,
+        "target": tgt["id"], "target_name": tgt.get("name") or target,
         "source_taxon_id": src["taxon_id"], "source_species": src["species"], "source_identity": src["identity"],
         "target_taxon_id": tgt["taxon_id"], "target_species": tgt["species"], "target_identity": tgt["identity"],
         "source_taxon_id_refused": src.get("taxon_id_refused", ""),
@@ -1262,6 +1363,9 @@ def _record(source: str, target: str, c: dict, method: str, quality: list, cauti
         "metric_with": _absolute[0], "metric_without": _absolute[1],
         "metric_unit": metric_unit(method, *(c.get("units") or ("", ""))),
         "technique": c.get("technique", ""),
+        # when the supernatant was collected, on a spent-medium arc, and None on every other: there is no
+        # supernatant behind a co-culture or a drop-out to have collected (#359)
+        "collection_time": collection_time,
         # the interval both sides were measured over, which an area depends on (#213)
         "window": (None if not c.get("window") else round(c["window"][1] - c["window"][0], 6)),
         "window_unit": (c.get("units") or ("", ""))[1] if c.get("window") else "",
@@ -1269,8 +1373,12 @@ def _record(source: str, target: str, c: dict, method: str, quality: list, cauti
         "target_capacity": (capacity or {}).get("value"),
         "target_capacity_unit": (capacity or {}).get("unit", ""),
         "target_capacity_n": (capacity or {}).get("n"),
-        "condition": cond, "method": REPLICATE_METHOD.format(metric=method),
-        "evidence": evidence, "community": sorted(_identity(identities, m)["id"] for m in community),
+        "condition": cond,
+        "method": (SPENT_METHOD if interaction.SPENT_MEDIUM in as_evidence(evidence)
+                   else REPLICATE_METHOD).format(metric=method),
+        # a list of every kind the arc rests on from v7, so one value from a caller reads as the list of
+        # that one and a merge is a union rather than a choice (#367)
+        "evidence": list(as_evidence(evidence)), "community": sorted(_identity(identities, m)["id"] for m in community),
         "experiments": list(experiments),
         "study_id": study_id, **study_meta,
     }
@@ -1367,6 +1475,136 @@ def _pairwise(client, exp, monos, method, spike_factor, study_id, study_meta, re
                                [_exp_id(exp), *origin[target]], study_id, study_meta, identities, mode,
                                media_identity(exp)["label"], partner,
                                target_capacity(co_reps, target, capacity_max_fall, spike_factor)))
+
+
+# The metrics a spent-medium comparison may use, which is Karoline's decision of 2026-12-20 in full: "only
+# for the area-under-the-curve or maximum metric, never for a growth rate or a carrying capacity". Both
+# sides may be a culture-level proxy, and a rate depends on the proxy's linearity where a ratio of the same
+# proxy does not.
+SPENT_METRICS = ("auc", "max")
+
+
+def _single_strain_replicates(client, exp, species: str, spike_factor: float, skipped: list) -> list:
+    """The replicates of a single-strain run, per-strain series where there are any and the whole culture's
+    trace otherwise (`ratio_trace_replicates`, which may read optical density for a ratio)."""
+    found, skips = replicates_for_experiment(client, exp, spike_factor)
+    if found:
+        skipped += skips
+        return found
+    found, skips = ratio_trace_replicates(client, exp, species)
+    skipped += skips
+    return found
+
+
+def _spent_medium(client, exp, design, controls, method, spike_factor, study_id, study_meta, records,
+                  skipped, identities=None, no_growth=None) -> None:
+    """The arc of one spent-medium run: the donor's effect on the recipient through what it left behind.
+
+    `design` is `spent.read`'s reading of the run and `controls` the recipient's own monocultures in the
+    plain medium on the same carbon source. One arc, from the donor to the recipient, with evidence
+    `spent_medium` and no partner abundance: the donor is not in the vessel, so there is nothing of it to
+    average over the window.
+    """
+    source, target = design.donor_strain, design.recipient
+    cond = exp.get("name", "")
+    label = f"{source} -> {target} [{cond}]"
+    in_spent = _single_strain_replicates(client, exp, target, spike_factor, skipped)
+    in_plain = [r for control in controls
+                for r in _single_strain_replicates(client, control, target, spike_factor, skipped)]
+    if not in_spent or not in_plain:
+        skipped.append((label, "no usable replicates in the spent medium" if not in_spent else
+                        "no usable replicates of the monoculture in the plain medium"))
+        return
+    side = interaction.spent_medium_strength(in_spent, in_plain, target, method=method,
+                                             spike_factor=spike_factor, **_no_growth_kwargs(no_growth))
+    skipped += side["skipped"]
+    if side["outcome"] == NO_GROWTH:
+        skipped.append((label, f"no growth ({method}) in the spent medium and none in the plain medium"))
+        return
+    if side["outcome"] == UNUSABLE:
+        skipped.append((label, side.get("reason") or "every replicate of a set was left out (see above)"))
+        return
+    c = {"mean": side["mean"], "sd": side["sd"], "se": side["se"], "outcome": side["outcome"],
+         "n_with": side["n_with"], "n_without": side["n_without"],
+         "with_log2": side["with_log2"], "without_log2": side["without_log2"],
+         "bound": side.get("bound"), "window": side.get("window"), "units": _units(in_spent, target),
+         "technique": techniques_of([*in_spent, *in_plain], target)}
+    quality, cautions = _replicate_flags(c["n_with"], c["n_without"])
+    cautions += stationary_cautions(side.get("stationary"), method, c["outcome"])
+    cautions += zero_start_cautions(side.get("zero_start"), c["outcome"])
+    mode = cultivation(exp)
+    if mode != BATCH:
+        (cautions if method in METRICS_FOR_CONTINUOUS_CULTURE else quality).append(
+            CONTINUOUS_CULTURE if method in METRICS_FOR_CONTINUOUS_CULTURE else NON_BATCH)
+    notes = _spike_notes(side["flagged"], target) + start_note(
+        in_spent, in_plain, target, "in the spent medium", "in the plain medium")
+    records.append(_record(source, target, c, method, quality, cautions, notes, cond,
+                           interaction.SPENT_MEDIUM, [target],
+                           [_exp_id(exp), *(_exp_id(ctrl) for ctrl in controls)], study_id, study_meta,
+                           identities, mode, media_identity(exp)["label"], None, None,
+                           # the collection time is a field of its own from v6, so it is not also a note:
+                           # one place for a reader to look, and one to keep right (#359)
+                           design.collection_time))
+
+
+def spent_designs(exps, method: str, skipped: list) -> list:
+    """(experiment, design, controls) for every spent-medium run of a study that can give an arc.
+
+    A run whose donor cannot be placed, whose donor and recipient are the same species, or that has no
+    control is reported here and yields nothing. Karoline put the self runs out of scope on 2026-12-20:
+    they "would measure intra-specific competition (diagonal of the interaction matrix)". The rule is the
+    species and not the one strain record, so it also refuses a run between two strains that are two
+    nodes of this network (15 of SMGDB00000024's 30 self runs are such a pair) -- which is the seventh
+    open question of docs/METHOD_NOTES.md.
+    """
+    strains = spent.strains_of(exps)
+    designs = []
+    for exp in exps:
+        design, why = spent.read(exp, strains)
+        # The id as well as the name: a refusal is a line for whoever will go and fix mGrowthDB, and the
+        # API is addressed by the id, which a derived arc prints but a refusal did not (found in review,
+        # 2026-12-22).
+        eid = _exp_id(exp)
+        label = f"{exp.get('name') or eid}" + (f" ({eid})" if exp.get("name") and eid else "")
+        if design is None:
+            if why:
+                skipped.append((label, why))
+            continue
+        if method not in SPENT_METRICS:
+            skipped.append((label, f"a spent-medium comparison is derived on {' or '.join(SPENT_METRICS)} "
+                                   f"and not on {method}: the curves may be a culture-level proxy"))
+            continue
+        if design.self_run:
+            # NOT "the diagonal of the interaction matrix": the rule is about the species, and two strains
+            # of one species can be two nodes of this network, 15 runs of SMGDB00000024 among them, whose
+            # comparison would sit off the diagonal. The sentence says what the rule is (found in review,
+            # 2026-12-22).
+            skipped.append((f"{design.donor_strain} -> {design.recipient} [{label}]",
+                            f"the donor and the recipient are both {spent.species_label(design)}, so this "
+                            "run measures competition within one species, which is out of scope for this "
+                            "tool, whether or not the two strains are one node of this network"))
+            continue
+        controls = spent.plain_controls(design, exps)
+        if not controls:
+            # Where the run states no carbon source, that is the reason, and not a missing monoculture:
+            # SMGDB00000022 holds a monoculture in plain mBHI for every one of its ten members, and 56 of
+            # its runs were told there is none "on this carbon source", a search this cannot even make
+            # since neither side names a carbon source (found in review, 2026-12-21)
+            # and it names what `plain_controls` looked for: the compound without its amount, which is
+            # what that search matches on, and the strain record and base medium it also requires, so a
+            # reader who goes to the study looks for the same thing the tool looked for (found in
+            # review, 2026-12-22: the sentence printed "1% lacto-n-tetraose" and named neither)
+            skipped.append((f"{design.donor_strain} -> {design.recipient} [{label}]",
+                            f"no monoculture of {design.recipient}, that strain record and not another "
+                            f"of the species, in {design.base_medium} on "
+                            f"{spent.carbon_compound(design.carbon_source)} to compare with"
+                            if design.carbon_source else
+                            "the run does not say what the donor was grown on, and the comparison is "
+                            "against the recipient in the plain medium on that same carbon source, so "
+                            "there is no control to pair it with"))
+            continue
+        designs.append((exp, design, controls))
+    return designs
 
 
 def start_note(with_reps, without_reps, target: str, with_side: str, without_side: str) -> list:
@@ -1561,7 +1799,14 @@ def _dropout(client, design, method, spike_factor, study_id, study_meta, records
         if (variants or {}).get((frozenset(members), *key), 1) > 1 or \
                 (variants or {}).get((frozenset(members - {removed}), *key), 1) > 1:
             cautions.append(CONDITIONS_UNVERIFIED)
-        notes += start_note(full, dropouts.get(removed, ()), target, "in the full community", f"without {removed}")
+        # "the source", not mGrowthDB's own string for the removed member: the arc line, the page, the
+        # matrix and the rates table all name a node once, and this clause named the record instead, so
+        # an All report said "Bacteroides thetaiotaomicron Cato VIP 5482 -> ..." and then "without
+        # Bacteroides thetaiotaomicron VPI-5482" of one organism, 23 times, where mGrowthDB spells one
+        # taxon two ways across two studies. The arc the note sits under names the source already
+        # (found in review, 2026-12-22).
+        notes += start_note(full, dropouts.get(removed, ()), target, "in the full community",
+                            "without the source")
         cond = ", ".join(e.get("name", "") for e in drops[removed])
         experiments = [_exp_id(e) for e in [*full_exps, *drops[removed]]]
         records.append(_record(removed, target, arc, method, quality, cautions, notes, cond, arc["evidence"],
@@ -1607,15 +1852,19 @@ def interactions_from_replicates(client, study: dict, exps: list, study_id: str 
                                  method: str = "auc", spike_factor: float = SPIKE_FACTOR,
                                  dropout: bool = True, include_non_batch: bool = False,
                                  no_growth_alpha: float = None, no_growth_factor: float = None, keep=None,
-                                 selection=None, capacity_max_fall: float = CAPACITY_MAX_FALL):
+                                 selection=None, capacity_max_fall: float = CAPACITY_MAX_FALL,
+                                 spent_medium: bool = True):
     """The specified comparison, run on a study: (records, skipped).
 
-    Two designs give edges. Each two-member co-culture is compared with the monoculture replicates of
+    Three designs give edges. Each two-member co-culture is compared with the monoculture replicates of
     its members under the same conditions (`grownet.interaction.interaction_strength`, evidence
     `biculture`). Each drop-out design (`dropout_designs`) compares the full community with the community
     without one member (`grownet.interaction.dropout_interaction_strengths`, evidence `dropout`), unless
     `dropout` is False. Drop-out arcs are included by default, labeled by evidence (Craig and Karoline,
-    register item 2).
+    register item 2). Each spent-medium run (`spent_designs`) compares the recipient grown in a donor's
+    cell-free supernatant with the same recipient's monoculture in the plain medium on the same carbon
+    source (evidence `spent_medium`), unless `spent_medium` is False; one arc per carbon source, and never
+    for a metric other than `SPENT_METRICS` (Karoline, 2026-12-20).
 
     Every edge carries its mean, sd, se and replicate counts, an effect from `classify`, `quality` flags
     that make it low quality, `cautions` that do not (two replicates on a side), `notes` (an excluded
@@ -1637,8 +1886,16 @@ def interactions_from_replicates(client, study: dict, exps: list, study_id: str 
     records, skipped = [], []
     if exps and all(len(_members(exp)) < 2 for exp in exps):
         # SMGDB00000015 holds 91 monocultures and nothing else: say so first, not only per replicate
+        # A spent-medium run holds one strain too, and this sentence then told a reader of SMGDB00000022,
+        # a study of 83 such runs, that an interaction needs a co-culture (found in review, 2026-12-21).
+        spent_runs = sum(1 for exp in exps if spent.donor_phrase(exp))
         skipped.append((f"study {study_id}", f"only monocultures ({len(exps)} experiments of one strain each): "
-                        "an interaction needs a co-culture or a community to compare with"))
+                        "an interaction needs a co-culture or a community to compare with"
+                        if not spent_runs else
+                        f"every experiment holds one strain ({len(exps)} of them), of which {spent_runs} "
+                        "grow one organism in another's spent medium: such a run gives an arc where the "
+                        "study also holds that organism's monoculture in the plain medium on the same "
+                        "carbon source, and the reasons below say which ones do not"))
     before_batch = list(exps or ())      # kept for the diagnosis below, not for deriving
     exps = _batch_only(exps, include_non_batch, skipped, method)
     # the second box: media, experiments or studies (#113). Identities and variants are still read from
@@ -1670,6 +1927,15 @@ def interactions_from_replicates(client, study: dict, exps: list, study_id: str 
                      no_growth, variants)
     elif any(len(_members(exp)) > 2 for exp in exps):
         skipped.append(("communities of more than two members", "drop-out designs switched off; no arcs derived"))
+    if spent_medium:
+        for exp, design, controls in spent_designs(exps, method, skipped):
+            if wanted is not None and not {_identity(identities, design.donor_strain)["id"],
+                                           _identity(identities, design.recipient)["id"]} <= wanted:
+                continue
+            _spent_medium(client, exp, design, controls, method, spike_factor, study_id, study_meta,
+                          records, skipped, identities, no_growth)
+    elif any(spent.donor_phrase(exp) for exp in exps):
+        skipped.append(("spent-medium experiments", "spent-medium designs switched off; no arcs derived"))
     return records, skipped
 
 
@@ -1837,8 +2103,12 @@ def _merged(arcs: list) -> dict:
                                        if 0 < (unrecorded := sum(1 for a in arcs if not a.get("medium")))
                                        < len(arcs) else []),
             "experiments": union("experiments"), "community": sorted(set(union("community"))),
-            "evidence": (DROPOUT_EVIDENCE if any(a.get("evidence") == DROPOUT_EVIDENCE for a in arcs)
-                         else arcs[0].get("evidence")),
+            # every kind the merged arcs rest on, in EVIDENCE order (Karoline, 2026-12-21, #367: "when a
+            # merged arc is derived from several evidences, then they should all be kept"). It had been
+            # one value, DROPOUT where any merged arc was a drop-out arc and otherwise the first arc's,
+            # which said nothing about the rest; an older file is written that way still, where this list
+            # is collapsed for it (`packaging/publish_all.legacy_evidence`).
+            "evidence": list(as_evidence([v for a in arcs for v in as_evidence(a.get("evidence"))])),
             "condition": "; ".join(c for c in conditions if c),
             "cultivation_mode": "; ".join(dict.fromkeys(a.get("cultivation_mode", "") for a in arcs)),
             "medium": "; ".join(dict.fromkeys(a.get("medium", "") for a in arcs if a.get("medium"))),
@@ -1848,11 +2118,42 @@ def _merged(arcs: list) -> dict:
             # first-seen order "qpcr; fc" and "fc; qpcr" were two categories to a filter (found in review)
             "technique": "; ".join(sorted({t for a in arcs
                                            for t in (a.get("technique") or "").split("; ") if t})),
+            # The collection time belongs to a supernatant, so a merged arc carries one only where every
+            # arc in it rests on a supernatant; mixed with a co-culture or a drop-out arc the merged arc is
+            # no longer a spent-medium arc, and a time on it would say a supernatant it does not rest on
+            # was collected then. Where they all do, every distinct time, as the techniques are (#359).
+            # How a merged arc should report evidence of several kinds at all is a question for the
+            # humans, since merging across evidence is Karoline's choice of 2026-09-27 and reporting the
+            # spent-medium arcs separately is her choice of 2026-12-20
+            "collection_time": ("; ".join(sorted({a.get("collection_time") for a in arcs}))
+                                if all(a.get("collection_time") for a in arcs) else None),
             **_merged_partner(arcs),
-            "method": f"{arcs[0].get('method', '')}; merged: the median of {len(arcs)} arcs",
+            # not `arcs[0]`'s: the method sentence says which comparison made the number, and an arc
+            # resting on a supernatant and a co-culture took whichever came first, so in one input order
+            # an arc whose own evidence says `spent_medium` carried "mean log2(auc in co-culture) minus
+            # mean log2(auc in monoculture)", the sentence this release took out (found in review,
+            # 2026-12-21). Where the members disagree the merged arc names each of them.
+            # ... over the members that HAVE a ratio: an obligate or abolished member counts toward the
+            # arc without entering the median, as `_merged` says, and this sentence counted all of them,
+            # so 3 of the 12 live merged arcs claimed a median over more arcs than there are numbers --
+            # contradicted by `strength_range` in the same record, which is numeric-only (found in review,
+            # 2026-12-22)
+            "method": (f"{_merged_method(arcs)}; merged: the median of {len(numeric)} arc(s)"
+                       + (f" of the {len(arcs)}, the rest obligate or abolished and carrying no ratio"
+                          if len(numeric) < len(arcs) else "")),
             "merged_arcs": len(arcs),
             "strength_range": [min(numeric), max(numeric)] if numeric else [],
             "studies": studies, "study_id": studies[0]["id"]}
+
+
+def _merged_method(arcs: list) -> str:
+    """The method sentence of a merged arc: the members' own, in order, without repeats."""
+    seen = []
+    for a in arcs:
+        method = a.get("method", "")
+        if method and method not in seen:
+            seen.append(method)
+    return " and ".join(seen)
 
 
 def _merged_partner(arcs: list) -> dict:
@@ -1990,18 +2291,26 @@ def merge_genus(edges: list, merge: bool = False, level: str = "species", curren
 # so it carries what the comparison cannot do as well as what it does. It named neither limit while this
 # form was the alternative; it is the default again since 2026-10-10, so the omission now reaches every
 # reader rather than one who chose it (found reviewing #199).
-PROVISIONAL = ("Each interaction compares a species' growth with and without its partner across replicates "
+PROVISIONAL = ("Each interaction compares a species' growth in the set that holds its partner, or what "
+               "that partner left behind, against the set without it, across replicates "
                "(mean log2 difference). An interaction is reported when |mean| is at least k standard "
                "deviations (the absence threshold, default 1: the mean plus or minus its standard deviation "
                "stays on one side of zero). Welch's t-test, corrected for multiple testing, is shown "
                "as supporting evidence and does not decide; with few replicates, more experiments may change "
-               "any of these results. Three limits of this derivation travel with every network it makes. "
+               "any of these results. Four limits of this derivation travel with every network it makes. "
                "An arc from a community compared with the same community without one member (evidence "
                "dropout) says the removed member affects the target, DIRECTLY OR THROUGH THE OTHERS, so it "
                "is not on its own evidence of an interaction between those two; each such arc is marked. "
                "Every drop-out arc to one target is also computed against the same full-community "
                "measurement, so part of each is how the target fared in that community rather than what "
                "removing this member did; the report counts the arcs that share one. "
+               "An arc from a spent-medium experiment (evidence spent_medium) compares the target grown "
+               "in the source's cell-free supernatant with the target grown in the plain medium on the "
+               "same carbon source, so the source is never in the vessel and the arc is the effect of "
+               "what it left behind, not of the two organisms growing together; and the plain medium "
+               "still holds the carbon source the source consumed while it made that supernatant, so part "
+               "of each such strength is depletion rather than what was left behind, which a carbon-free "
+               "control without supernatant would separate and no study in mGrowthDB holds. "
                "And a gLV coefficient computed from this comparison is a difference of two separately "
                "fitted growth rates divided by one partner mean, which carries the organism's own density "
                "as a confound that no number of replicates removes; gLV mode fits the row instead, which "
@@ -2070,9 +2379,22 @@ def _no_growth_meta(deriver, alpha, factor, edges) -> dict:
                         "no comparison was censored by one and no count here would be a measurement; a "
                         "censored arc under this derivation comes from the fit and says so in its "
                         "bound_rule")}
-    return {**rule_meta(alpha, factor),
-            "obligate": sum(1 for e in edges if e.get("outcome") == OBLIGATE),
-            "abolished": sum(1 for e in edges if e.get("outcome") == ABOLISHED)}
+    said = rule_meta(alpha, factor)
+    censored = {"obligate": sum(1 for e in edges if e.get("outcome") == OBLIGATE),
+                "abolished": sum(1 for e in edges if e.get("outcome") == ABOLISHED)}
+    if not said.get("applied"):
+        # ... and the same holds when the rule is switched OFF by an alpha of 0, which is the documented
+        # way to switch it off: the block said `"applied": false` and credited the rule with 3 obligate
+        # and 8 abolished arcs in the same object, every one of them censored by a non-positive metric
+        # instead. On SMGDB00000024 that run leaves every arc field byte-identical to the default one and
+        # still reported 10 (found in review, 2026-12-22). The counts are kept under a name that says
+        # where they came from, since they are real arcs a reader will meet.
+        return {**said,
+                "why": ("the no-growth rule was switched off (alpha 0), so no comparison was censored by "
+                        "it and no count here would be a measurement of it; a censored arc under this "
+                        "run was censored by a non-positive metric and says so in its bound_rule"),
+                "censored_without_the_rule": censored}
+    return {**said, **censored}
 
 
 def against_other_removals(records) -> None:
@@ -2087,7 +2409,8 @@ def against_other_removals(records) -> None:
     """
     groups: dict = {}
     for r in records:
-        if r.get("evidence") == "dropout" and r.get("strength") is not None and r.get("metric_with") is not None:
+        if DROPOUT_EVIDENCE in as_evidence(r.get("evidence")) and r.get("strength") is not None \
+                and r.get("metric_with") is not None:
             key = (r.get("target"), r.get("study_id"), r.get("medium"), r.get("metric"), r.get("metric_with"))
             groups.setdefault(key, []).append(r)
     for r in records:
@@ -2235,13 +2558,16 @@ class ReplicateDeriver(Deriver):
     def __init__(self, method: str = "auc", spike_factor: float = SPIKE_FACTOR, client=None,
                  dropout: bool = True, include_non_batch: bool = False, no_growth_alpha: float = None,
                  no_growth_factor: float = None, keep=None, selection=None,
-                 capacity_max_fall: float = CAPACITY_MAX_FALL):
+                 capacity_max_fall: float = CAPACITY_MAX_FALL, spent_medium: bool = True):
         self.keep = keep
         self.selection = selection
         self.method = method
         self.spike_factor = spike_factor
         self.client = client
         self.dropout = dropout
+        # the spent-medium designs, on by default like the drop-out ones: both are comparisons of the
+        # default derivation that a reader may want out of a network (#360)
+        self.spent_medium = spent_medium
         self.include_non_batch = include_non_batch
         self.no_growth_alpha = no_growth_alpha
         self.no_growth_factor = no_growth_factor
@@ -2256,23 +2582,24 @@ class ReplicateDeriver(Deriver):
                                             self.method, self.spike_factor, self.dropout,
                                             self.include_non_batch, self.no_growth_alpha,
                                             self.no_growth_factor, self.keep, self.selection,
-                                            self.capacity_max_fall)
+                                            self.capacity_max_fall, self.spent_medium)
 
 
 def derive_interactions(client: MGrowthDBClient, study_id: str, deriver: Deriver = None,
                         metric: str = "auc", spike_factor: float = SPIKE_FACTOR, dropout: bool = True,
                         include_non_batch: bool = False, no_growth_alpha: float = None,
                         no_growth_factor: float = None, keep=None, selection=None,
-                        capacity_max_fall: float = CAPACITY_MAX_FALL):
+                        capacity_max_fall: float = CAPACITY_MAX_FALL, spent_medium: bool = True):
     """Fetch a study and its experiments from the API, then derive interactions with `deriver`
-    (default: ReplicateDeriver, the specified comparison). `metric`, `spike_factor`, `dropout` and
-    `capacity_max_fall` configure the default deriver only. `selection`, the page's second box, applies to
-    every deriver: one that `applies_selection` is handed it, any other is given the selected experiments.
+    (default: ReplicateDeriver, the specified comparison). `metric`, `spike_factor`, `dropout`,
+    `spent_medium` and `capacity_max_fall` configure the default deriver only. `selection`, the page's
+    second box, applies to every deriver: one that `applies_selection` is handed it, any other is given
+    the selected experiments.
     A deriver that reads measured series says so with `needs_client`."""
     deriver = deriver or ReplicateDeriver(method=metric, spike_factor=spike_factor, dropout=dropout,
                                          include_non_batch=include_non_batch, no_growth_alpha=no_growth_alpha,
                                          no_growth_factor=no_growth_factor, keep=keep, selection=selection,
-                                         capacity_max_fall=capacity_max_fall)
+                                         capacity_max_fall=capacity_max_fall, spent_medium=spent_medium)
     if getattr(deriver, "needs_client", False) and getattr(deriver, "client", None) is None:
         deriver.client = client
     if getattr(deriver, "needs_client", False):

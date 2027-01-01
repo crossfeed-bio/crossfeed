@@ -147,3 +147,31 @@ def test_rates_are_collected_from_every_study_the_search_read():
     assert sorted(e["name"] for e in found.values()) == sorted([A, B])
     assert all(e["rate"] == pytest.approx(DOUBLES_EVERY_2H) for e in found.values())
     assert skipped == []
+
+
+def test_a_rate_of_a_pooled_node_is_named_for_the_species_its_strains_share():
+    """The rates section names the node, as the arcs and the matrix row do.
+
+    The arcs were fixed to name such a node for its species (found in review, 2026-12-21) and this table
+    kept the first strain name, so one report would print a rate under M12 beside arcs and a gLV row both
+    reading Bifidobacterium longum (found in review, 2026-12-22). No node yields a rate today.
+    """
+    longum, sibling = "Bifidobacterium longum M12", "Bifidobacterium longum D4"
+
+    def taxon(exp):
+        for strain in exp["communityStrains"]:
+            strain["NCBId"] = 216816
+        return exp
+
+    client = _client({(1, longum): _exponential(2.0), (2, sibling): _exponential(2.0)})
+    client.experiments = {"E1": taxon(_mono("E1", longum, [(1, "r1")])),
+                          "E2": taxon(_mono("E2", sibling, [(2, "r2")]))}
+    client.studies = {"S1": {"id": "S1", "experiments": [{"id": "E1"}, {"id": "E2"}]}}
+    found, _skipped = growth_rates(client, ["S1"])
+    assert [e["name"] for e in found.values()] == ["Bifidobacterium longum"], found
+    # and a strain that shares its node with nobody keeps the name mGrowthDB holds
+    alone = _client({(1, longum): _exponential(2.0)})
+    alone.experiments = {"E1": taxon(_mono("E1", longum, [(1, "r1")]))}
+    alone.studies = {"S1": {"id": "S1", "experiments": [{"id": "E1"}]}}
+    found, _skipped = growth_rates(alone, ["S1"])
+    assert [e["name"] for e in found.values()] == [longum], found

@@ -22,6 +22,7 @@ Usage: python packaging/live_check.py [OUT_DIR]
 import json
 import math
 import sys
+from collections import Counter
 from pathlib import Path
 
 from grownet.published import FILE, from_payload
@@ -108,7 +109,11 @@ def _key(e) -> tuple:
 
 
 def _needs_partner_abundance(e) -> bool:
-    return e.evidence == "biculture" and e.status != "absent" and e.outcome not in CENSORED
+    # `in`, not `==`: from /v7 `evidence` is a LIST, so `== "biculture"` is false for every arc and this
+    # check would pass everything in silence. Both sides of the merge of 2027-01-01 wrote this condition,
+    # main as this helper against the old single value and the spent-medium stack inline against the list;
+    # keeping main's line alone is what would have switched the check off (caught merging, 2027-01-01).
+    return "biculture" in e.evidence and e.status != "absent" and e.outcome not in CENSORED
 
 
 # A partner abundance is the partner's mean level over the window the target's growth rate was fitted in,
@@ -169,7 +174,7 @@ def arc_problems(e, derivation: str, k: float | None = None, names: dict | None 
     its partner abundance (see `too_sparse_for_a_rate_window`)."""
     names = names or {}
     where = (f"{names.get(e.source, e.source)} -> {names.get(e.target, e.target)} "
-             f"({e.evidence}, {e.outcome}, {e.medium or e.condition})")
+             f"({'; '.join(e.evidence)}, {e.outcome}, {e.medium or e.condition})")
     out = []
     # `technique` from /v5 on: every arc says how its target was measured, "unrecorded" where mGrowthDB
     # names nothing, so an empty one is a writer that forgot it (found in review)
@@ -287,6 +292,17 @@ def check_published(out_dir: str, load=None) -> tuple:
     could_not = [f"All: {s} -> {t}: its curves could not be read back to see whether they are too sparse "
                  f"for a rate window, so whether it may lack a partner abundance is unchecked: {why}"
                  for (s, t, _), why in unread.items()]
+    # The file AS WRITTEN, not only what the model writes back from it: `network_problems` validates
+    # `net.to_dict()`, and `from_dict` has already passed every arc through `as_evidence`, so a bare
+    # string where the current id declares a list came back a list and nothing saw it. Only the older
+    # files were read this way (`_older_part`), which is how a /v7 file could have gone out with the form
+    # its own readers refuse (found in review, 2026-12-21).
+    from grownet.schema import validate_document
+    for part in ("network", "absent"):
+        doc = payload.get(part)
+        if isinstance(doc, dict):
+            label = "All" if part == "network" else "All, below the threshold"
+            problems += [f"{label}: {FILE} is invalid as written: {p}" for p in validate_document(doc)]
     # whether the copy that reads it would serve it: a file every copy refuses (another format, no time it
     # was derived at, another derivation) passed every check here while every copy derived All live, the
     # load the file exists to prevent (found in review)
@@ -340,16 +356,73 @@ def check_published(out_dir: str, load=None) -> tuple:
             problems.append(f"{legacy_path.name}: its derived_at differs from the current file's")
         parts = [("network", net)] + ([("absent", absent)] if absent is not None else [])
         for part, current in parts:
-            problems += _older_part(legacy_path.name, schema, part, legacy.get(part), current, manifest)
+            problems += _older_part(legacy_path.name, schema, part, legacy.get(part), current, manifest,
+                                    publish_all.left_out_for(current.edges, schema))
+    # the two files beside them, which the release description says ARE this network and its report: this
+    # printed "every property holds" over an all_network.json holding the words "this is not JSON at all"
+    # and an all_report.txt holding one line, because nothing here opened either of them (found in review,
+    # 2026-12-22)
+    problems += _beside(out_dir, net, publish_all.NETWORK, publish_all.REPORT)
     return problems, (f"All: {len(net.edges)} arcs" + (f", {len(absent.edges)} below the threshold" if absent else "")
                       + (f"; no partner_abundance on {len(sparse)} arc(s) whose target curves are too sparse "
                          "for a rate window, read back from mGrowthDB" if sparse else "")
                       + coverage_note(net, absent, k=(net.meta.get("absence") or {}).get("k"))), could_not
 
 
-def _older_part(name: str, schema: str, part: str, doc, current, manifest: dict) -> list:
+def _beside(out_dir: str, net, network_name: str, report_name: str) -> list:
+    """The problems of the network and the report written beside the result files.
+
+    They are what a reader downloads on their own, and the release description says they are this
+    network and its report, so they are checked to be: the same arcs, derived at the same moment, and a
+    report that begins as a report does.
+    """
+    problems = []
+    path = Path(out_dir) / network_name
+    if not path.exists():
+        problems.append(f"{network_name}: not written, so the release has no network file")
+    else:
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            meta = doc.get("meta") if isinstance(doc.get("meta"), dict) else {}
+            if len(doc.get("edges", [])) != len(net.edges) or len(doc.get("nodes", [])) != len(net.nodes):
+                problems.append(f"{network_name}: {len(doc.get('nodes', []))} nodes and "
+                                f"{len(doc.get('edges', []))} arcs, where this run's network has "
+                                f"{len(net.nodes)} and {len(net.edges)}")
+            if meta.get("derived_at") != net.meta.get("derived_at"):
+                problems.append(f"{network_name}: its derived_at is not this run's, so it is another "
+                                "network than the result files beside it")
+        except Exception as e:     # noqa: BLE001 - an unreadable file beside the result is a violation
+            problems.append(f"{network_name}: could not be read: {type(e).__name__}: {e}")
+    report = Path(out_dir) / report_name
+    if not report.exists():
+        problems.append(f"{report_name}: not written, so the release has no report")
+    elif not report.read_text(encoding="utf-8").startswith("grownet report"):
+        problems.append(f"{report_name}: does not begin as a grownet report does, so it is another file")
+    return problems
+
+
+def _legacy_evidence(edge, schema: str):
+    """The evidence an older format's file carries for this arc: a list became one value before /v7.
+
+    `/v7` and later hold the list itself, which is what the file says and what this must compare against.
+    """
+    import publish_all
+
+    if schema in publish_all.LEGACY_EVIDENCE:
+        return publish_all.legacy_evidence(edge.evidence)
+    return list(edge.evidence)
+
+
+def _older_part(name: str, schema: str, part: str, doc, current, manifest: dict, left_out=()) -> list:
     """The problems of one network inside an older-format file: there, valid, in that format, every field
-    one the format declares, and the same arcs in number as the current file's."""
+    one the format declares, and the same arcs in number as the current file's, less the ones that format
+    cannot name.
+
+    `left_out` is `publish_all.left_out_for`: the current file's arcs whose evidence this format's readers
+    would refuse the whole file over, so its file holds them as missing by design (#359). Nothing else may
+    go missing, and an arc that format CAN name must still be there, which is why the count is exact
+    rather than a floor.
+    """
     from grownet.schema import validate_document
     label = name if part == "network" else f"{name}, below the threshold"
     if not isinstance(doc, dict):
@@ -367,8 +440,44 @@ def _older_part(name: str, schema: str, part: str, doc, current, manifest: dict)
         extra = {k for item in doc.get(key, []) for k in item} - set(fields.get(kind, ()))
         if extra:
             problems.append(f"{label}: {key} carry fields {schema} does not declare: {sorted(extra)}")
-    if len(doc.get("edges", [])) != len(current.edges):
-        problems.append(f"{label}: a different number of arcs than the current one")
+    expected = len(current.edges) - len(left_out)
+    if len(doc.get("edges", [])) != expected:
+        problems.append(f"{label}: {len(doc.get('edges', []))} arcs, where the current one has "
+                        f"{len(current.edges)}"
+                        + (f" and {len(left_out)} of them have evidence {schema} cannot name"
+                           if left_out else ""))
+    # and the arcs it does hold are all nameable: one with an evidence value those readers refuse makes
+    # the whole file invalid to them, whatever the count says (#359)
+    import publish_all
+    known = publish_all.LEGACY_EVIDENCE.get(schema) or ()
+    unnameable = sorted({str(e.get("evidence")) for e in doc.get("edges", [])
+                         if e.get("evidence") is not None and e.get("evidence") not in known})
+    if unnameable:
+        problems.append(f"{label}: holds arcs with evidence {', '.join(unnameable)}, which readers of "
+                        f"{schema} refuse the whole file over")
+    # ... and they are the SAME arcs, not merely as many: the count, the declared fields and the evidence
+    # values were all this compared, so reversing every arc of the /v3 file and flipping its strength
+    # passed, and so did relabelling all 114 inhibiting arcs as facilitation -- in the current file the
+    # same tamper is caught 208 times over by `arc_problems`. These are the files every installed 0.3.x
+    # and 0.4.x copy fetches (found in review, 2026-12-22).
+    # ... compared as a MULTISET of whole arcs, not pair by pair: a pair may hold several arcs, and a
+    # per-pair comparison skipped every file whose network has one, which is every live one.
+    def spelled(source, target, evidence, strength, effect, status, outcome):
+        return (source, target, str(evidence), None if strength is None else round(float(strength), 6),
+                effect, status, outcome)
+
+    was = Counter(spelled(e.get("source"), e.get("target"), e.get("evidence"), e.get("strength"),
+                          e.get("effect"), e.get("status"), e.get("outcome"))
+                  for e in doc.get("edges", []))
+    should = Counter(spelled(e.source, e.target, _legacy_evidence(e, schema), e.strength, e.effect,
+                             e.status, e.outcome)
+                     for e in current.edges if e not in left_out)
+    missing = sorted((was & should).keys() ^ should.keys()) or sorted((should - was).keys())
+    added = sorted((was - should).keys())
+    if missing or added:
+        problems.append(f"{label}: its arcs are not the current file's"
+                        + (f"; {len(missing)} missing, for example {missing[0]}" if missing else "")
+                        + (f"; {len(added)} it does not have, for example {added[0]}" if added else ""))
     return problems
 
 

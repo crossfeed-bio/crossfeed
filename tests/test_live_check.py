@@ -206,7 +206,55 @@ def test_the_published_file_and_its_legacy_copy_are_checked(tmp_path, monkeypatc
     legacy["network"]["edges"][0].pop("window")
     legacy["network"]["edges"] = legacy["network"]["edges"] + legacy["network"]["edges"]   # arcs doubled
     (out / "all_result.json").write_text(json.dumps(legacy))
-    assert any("different number of arcs" in p for p in live_check.check_published(str(out))[0])
+    assert any("arcs, where the current one has" in p for p in live_check.check_published(str(out))[0])
+    # ... and they are the SAME arcs, not merely as many: the count, the declared fields and the evidence
+    # values were all this compared, so reversing every arc of the live /v3 file and flipping its strength
+    # passed, and so did relabelling all 114 inhibiting arcs as facilitation -- a tamper the current file
+    # catches 208 times over. These are the files an installed 0.3.x copy fetches (found in review,
+    # 2026-12-22).
+    assert publish_all.main(str(out), None, previous=lambda: None) == 0          # a clean file again
+    clean = json.loads((out / "all_result.json").read_text())
+    assert live_check.check_published(str(out))[0] == []
+    for what, tamper in (("effect", lambda e: e.update(
+                             effect="inhibition" if e["effect"] == "facilitation" else "facilitation")),
+                         ("strength", lambda e: e.update(strength=-(e.get("strength") or 1.0))),
+                         ("direction", lambda e: e.update(source=e["target"], target=e["source"]))):
+        doc = json.loads(json.dumps(clean))
+        tamper(doc["network"]["edges"][0])
+        (out / "all_result.json").write_text(json.dumps(doc))
+        said = live_check.check_published(str(out))[0]
+        assert any("its arcs are not the current file's" in p for p in said), (what, said)
+
+
+def test_the_network_and_the_report_beside_the_result_are_checked_too(tmp_path, monkeypatch):
+    """The release description says `all_network.json` and `all_report.txt` ARE this network and its
+    report. Nothing opened either of them, so the check printed "every property holds" over a network file
+    holding the words "this is not JSON at all" and a report holding one line (found in review,
+    2026-12-22). They are what a reader downloads on their own."""
+    import json
+
+    import live_check
+    import publish_all
+    from test_gui import FakeClient
+
+    from grownet.gui import run_query
+    monkeypatch.setattr(publish_all, "run_query", lambda *a, **k: run_query(
+        FakeClient(), [], dict(publish_all.DEFAULTS), all_studies=True, published=False))
+    out = tmp_path / "out"
+    assert publish_all.main(str(out), None, previous=lambda: None) == 0
+    assert live_check.check_published(str(out))[0] == []
+    (out / publish_all.NETWORK).write_text("this is not JSON at all")
+    (out / publish_all.REPORT).write_text("the report is gone")
+    said = live_check.check_published(str(out))[0]
+    assert any(publish_all.NETWORK in p and "could not be read" in p for p in said), said
+    assert any(publish_all.REPORT in p and "does not begin as a grownet report" in p for p in said), said
+    # and a network file that is valid JSON but another run's is caught by what it holds
+    doc = json.loads((out / "all_result.v7.json").read_text())["network"]
+    doc["meta"] = {**doc.get("meta", {}), "derived_at": "1999-01-01T00:00:00+00:00"}
+    (out / publish_all.NETWORK).write_text(json.dumps(doc))
+    (out / publish_all.REPORT).write_text("grownet report\n")
+    said = live_check.check_published(str(out))[0]
+    assert any("is not this run's" in p for p in said), said
 
 
 def test_a_glv_check_that_found_no_coefficient_says_so(monkeypatch):
@@ -353,8 +401,10 @@ def test_the_older_file_s_arcs_below_the_threshold_are_checked_too(tmp_path, mon
         lambda d: d["absent"].update(schema="grownet.interaction_network/v4")))
     assert any(p.startswith(f"{below}: edges carry fields") and "window" in p for p in problems_with(
         lambda d: d["absent"]["edges"][0].update(window=30.0)))
-    assert f"{below}: a different number of arcs than the current one" in problems_with(
-        lambda d: d["absent"].update(edges=d["absent"]["edges"] * 2))
+    # the count is exact, and the message says both numbers (#359, where an older file leaves out the arcs
+    # its readers cannot name and the difference had to stop being a bare "different")
+    assert any(p.startswith(f"{below}: 4 arcs, where the current one has 2") for p in problems_with(
+        lambda d: d["absent"].update(edges=d["absent"]["edges"] * 2)))
 
 
 def test_a_file_its_reader_would_refuse_is_a_problem(tmp_path, monkeypatch):
@@ -750,7 +800,11 @@ def test_the_published_check_excuses_sparse_curves_after_reading_them(tmp_path, 
     # the fake corpus's one arc is obligate, which needs no partner abundance; as a quantified arc it does,
     # and only the messages about that are looked at here (its other fields still say obligate)
     edge = current["network"]["edges"][0]
-    assert edge["evidence"] == "biculture" and edge["partner_abundance"] is None
+    # a LIST: from /v7 `evidence` holds every kind an arc rests on, and this test was written against
+    # the single string /v5 wrote. It is the one thing the merge of main and the spent-medium stack
+    # broke, and it broke loudly, which is why the assertion is on the file and not on the model's
+    # reading of it (the model accepts both forms).
+    assert edge["evidence"] == ["biculture"] and edge["partner_abundance"] is None
     edge["outcome"] = "quantified"
     path.write_text(json.dumps(current))
     source, target = nodes[edge["source"]], nodes[edge["target"]]
@@ -815,3 +869,54 @@ def test_an_mgrowthdb_outage_on_the_published_file_is_could_not_run_and_not_a_vi
     monkeypatch.setattr(live_check, "check_published", lambda out: ([], "All: 2 arcs", []))
     assert live_check.main(str(tmp_path)) == 0
     assert "outcome=ok" in output.read_text()
+
+
+def test_the_current_file_is_checked_as_written_and_not_as_the_model_reads_it_back(tmp_path, monkeypatch):
+    """The daily gate validated `net.to_dict()`, the document the MODEL wrote back from the file.
+
+    `InteractionNetwork.from_dict` passes every arc through `as_evidence`, which turns a bare string into
+    a one-element tuple, so a /v7 file carrying the older form came back a list and the check saw nothing
+    wrong; only the older files were read as written. That is the form `publish_all` writes for readers
+    of an older id, so one mistake there would have gone out unseen (found in review, 2026-12-21).
+    """
+    import json
+
+    import live_check
+    import publish_all
+    from test_gui import FakeClient
+
+    from grownet.gui import run_query
+    monkeypatch.setattr(publish_all, "run_query", lambda *a, **k: run_query(
+        FakeClient(), [], dict(publish_all.DEFAULTS), all_studies=True, published=False))
+    out = tmp_path / "out"
+    assert publish_all.main(str(out), None, previous=lambda: None) == 0
+    assert live_check.check_published(str(out))[0] == []
+    current = out / publish_all.FILE
+    payload = json.loads(current.read_text())
+    # the model reads this back as ("biculture",) and says nothing; the file says something else
+    payload["network"]["edges"][0]["evidence"] = "biculture"
+    from grownet.published import _identity
+    payload.pop("identity", None)
+    payload["identity"] = _identity(payload)
+    current.write_text(json.dumps(payload))
+    problems = live_check.check_published(str(out))[0]
+    assert any("invalid as written" in p and "evidence" in p for p in problems), problems
+    # BOTH halves of the file: the arcs below the threshold are a network of their own in the same file,
+    # which 0.4.0 copies read, and a check of the `network` half alone would pass a file whose `absent`
+    # arcs carry the form their readers refuse (found in review, 2026-12-22)
+    payload = json.loads(current.read_text())
+    payload["network"]["edges"][0]["evidence"] = ["biculture"]
+    # the fake client's arcs are all above the threshold, so the second network is written as one arc of
+    # the first: what matters is that the check reads that part of the file at all
+    absent = payload.get("absent") or {"schema": payload["network"]["schema"],
+                                       "meta": dict(payload["network"]["meta"]),
+                                       "nodes": payload["network"]["nodes"],
+                                       "studies": payload["network"]["studies"],
+                                       "edges": [dict(payload["network"]["edges"][0])]}
+    payload["absent"] = absent
+    absent["edges"][0] = dict(absent["edges"][0], evidence="biculture")
+    payload.pop("identity", None)
+    payload["identity"] = _identity(payload)
+    current.write_text(json.dumps(payload))
+    problems = live_check.check_published(str(out))[0]
+    assert any("invalid as written" in p and "below the threshold" in p for p in problems), problems

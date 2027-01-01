@@ -1,4 +1,5 @@
 """CLI behavior: an empty result is explained, not silent; validate reports problems."""
+import inspect
 import json
 import os
 
@@ -97,8 +98,17 @@ def test_the_command_line_refuses_the_numbers_the_page_clamps():
             why(["--max-adjusted-p", text])
 
     # the same value with merging on is legitimate and is not refused
-    assert why(["--min-studies", "2", "--merge-arcs"]) == ""
-    assert why(["--min-studies", "2", "--merge-genera"]) == ""
+    assert why(["--min-studies", "2", "--merge-arcs", "--all"]) == ""
+    # but --merge-genera is NOT a merge this filter can see: `output_meta` runs the min-studies filter
+    # before the genus merge, so --all --merge-genera --min-studies 2 came out empty with all 356 arcs
+    # recorded as below the minimum, while this guard, whose whole job is that case, let it through
+    # (found in review, 2026-12-22)
+    assert "minimum-studies filter runs before the genus merge" in \
+        why(["--min-studies", "2", "--merge-genera"])
+    assert why(["--min-studies", "2", "--merge-genera", "--merge-arcs", "--all"]) == ""
+    # and one study can never rest on two, whatever is merged: the run would fetch the study and write an
+    # empty network, which is what the guard above exists to prevent (found in review, 2026-12-22)
+    assert "this run derives from one study" in why(["--min-studies", "2", "--merge-arcs"])
     # and nothing is refused at the defaults, or this would stop every run
     assert why([]) == ""
     assert why(["--rate-window", "5", "--absence-threshold", "1", "--spike-factor", "0"]) == ""
@@ -517,3 +527,255 @@ def test_to_r_carries_the_steady_state_check_as_the_zip_does(monkeypatch):
               "settings": {}, "client": Failing()}
     _emit(_parsed(["--steady-check", "--report-rates", "--to-r", "--out", os.devnull]), net, [], None, "S", result)
     assert sent["files"]["steady_state_check.txt"].startswith("steady-state check: not checked, because")
+
+
+def test_the_matrix_run_says_what_the_file_holds_and_not_what_the_network_holds(tmp_path, capsys):
+    """`derive SMGDB00000024 --live --format matrix` printed "10 nodes, 120 edges" over a 10x10 grid of
+    zeros: a spent-medium arc has no cell, since a cell multiplies the actor's abundance and the actor was
+    never in the vessel. The sidecar said so and the page said so; the command line, the one surface a
+    reader sees first, said the file holds every arc (found in review, 2026-12-22)."""
+    from grownet.__main__ import _emit, build_parser
+    from grownet.mgrowthdb import records_to_network
+
+    def record(**over):
+        return {"source": "a", "target": "b", "source_name": "A", "target_name": "B",
+                "effect": "facilitation", "strength": 1.0, "weight": 1.0, "status": "present",
+                "outcome": "quantified", "study_id": "S1", **over}
+
+    net = records_to_network([record(), record(source="c", target="d", source_name="C", target_name="D",
+                                             evidence=["spent_medium"], medium="WC on lactose")])
+    out = tmp_path / "m.csv"
+
+    def run(fmt):
+        a = build_parser().parse_args(["derive", "S", "--fixture", os.devnull, "--format", fmt,
+                                       "--out", str(out)])
+        _emit(a, net, [], {}, "S", {"rates": {}, "skipped": [], "errors": [], "settings": {}})
+        return capsys.readouterr().out
+
+    told = run("matrix")
+    assert "4 organism(s), 1 cell(s) from 1 arc(s)" in told, told
+    assert "1 arc(s) rest on a spent medium and have no cell" in told
+    assert "m.about.txt" in told, "and where the reader can see which"
+    assert "2 edges" not in told, "the network's arc count is not this file's"
+    # the control: every other format writes the whole network, and says so as it always did
+    assert "4 nodes, 2 edges" in run("json")
+    # and the OTHER kind of arc with no cell, an organism with itself, which --merge-genera produces:
+    # the clause naming it reverted with the suite green, since no fixture here held such an arc (found
+    # in review, 2026-12-22)
+    net = records_to_network([record(), record(source="a", target="a", target_name="A")])
+    told = run("matrix")
+    assert ("1 arc(s) are an organism with itself, which the diagonal of a plain adjacency matrix does "
+            "not carry") in told, told
+    assert "m.about.txt" in told
+
+
+def test_the_empty_network_sentence_names_the_filter_that_emptied_it_and_speaks_the_command_line_s_words():
+    """The chain of reasons never read the minimum-studies filter, which runs last, so a run it emptied
+    was told "All 104 comparison(s) came out below the absence threshold" while 356 arcs were above it
+    and the merge block recorded all 356 as below the minimum. And the command line printed the page's
+    controls verbatim, tags and all: "<strong>Settings you changed ...</strong>" and "tick Merge arcs",
+    which it has no checkbox for (both found in review, 2026-12-22)."""
+    from grownet.gui import _empty_reason
+    from grownet.model import InteractionNetwork
+    net = InteractionNetwork(meta={"merge": {"merge_arcs": True, "min_studies": 5, "merged": 322,
+                                             "below_min_studies": 322}})
+    result = {"network": net, "edges": [], "studies": ["S1"], "resolved": ["S1"], "all": True,
+              "skipped": [], "errors": [], "hidden": {"absent": 104},
+              "settings": {"min_studies": 5, "merge_arcs": True}}
+    page = _empty_reason(result)
+    assert "minimum-studies filter left out the 322 interaction(s) that reached it" in page
+    assert "absence threshold" not in page, "the filter that did it, not the one that did not"
+    cli = _empty_reason(result, command_line=True)
+    assert "<strong>" not in cli and "</strong>" not in cli
+    assert "Use --min-studies 1 to see them." in cli and "tick Merge arcs" not in cli
+    # ... and merging is ON in this run, so the hint does NOT say to add it: the fixed string asserted
+    # "with nothing merged every arc counts as 1" and prescribed a flag the reader had already given, two
+    # clauses after the correct lead sentence said the opposite (found in review, 2026-12-22)
+    assert "add --merge-arcs" not in cli and "with nothing merged" not in cli
+    assert "no merged arc rests on that many studies" in cli, cli
+    # with merging off it is the other hint, in the command line's own words
+    off = _empty_reason(dict(result, settings={"min_studies": 5}), command_line=True)
+    assert "add --merge-arcs" in off and "with nothing merged" in off
+    # the control: with that filter idle the absence sentence is the right one, and the page keeps its tags
+    idle = dict(result, network=InteractionNetwork(meta={"merge": {"below_min_studies": 0}}),
+                settings={"min_studies": 1})
+    assert "came out below the absence threshold" in _empty_reason(idle)
+    assert "<strong>" in _empty_reason(dict(result, settings={"min_studies": 5, "merge_arcs": True}))
+
+
+def test_the_single_study_path_says_why_there_was_no_steady_state_check(tmp_path, capsys, monkeypatch):
+    """--steady-check asked for, no rate to score: the chain of arms had none for that case, so the run
+    printed nothing and the report said "on" as the only trace, while the same settings through the page
+    say why (found in review, 2026-12-22). The sentence is one constant both paths print."""
+    import inspect
+
+    from grownet import __main__ as entry
+    from grownet.gui import STEADY_NO_RATES_TO_CHECK
+
+    args = entry.build_parser().parse_args(
+        ["derive", "S", "--fixture", os.devnull, "--report-rates", "--steady-check",
+         "--out", str(tmp_path / "n.json")])
+    assert STEADY_NO_RATES_TO_CHECK in entry._report_notes(args, {})      # the report carries it
+    assert STEADY_NO_RATES_TO_CHECK not in entry._report_notes(args, {"a": {"rate": 1.0}})
+    # the run itself prints it from the arm that was missing, which is the one this constant is for
+    source = inspect.getsource(entry)
+    assert "elif a.steady_check and not organism_rates:" in source
+    assert source.count("STEADY_NO_RATES_TO_CHECK") >= 2, "the run line and the report's note"
+    # and the steady-state derivation keeps its own sentence, which is a different one
+    circular = entry.build_parser().parse_args(
+        ["derive", "S", "--fixture", os.devnull, "--report-rates", "--steady-check",
+         "--derivation", "steady", "--out", str(tmp_path / "n.json")])
+    from grownet.gui import STEADY_CHECK_CIRCULAR
+    assert STEADY_CHECK_CIRCULAR in entry._report_notes(circular, {})
+
+
+def test_an_empty_network_from_a_plugged_in_deriver_does_not_claim_grownet_s_three_designs():
+    """--deriver runs someone else's method, and the empty-network sentence told its author that their
+    own method derives from pairwise co-cultures, drop-out designs and spent-medium runs, which is what
+    the DEFAULT derivation reads (found in review, 2026-12-22). What a plugged-in method reads is its
+    own, so the sentence names the method and stops."""
+    source = inspect.getsource(entry_module())
+    where = source.index('elif getattr(a, "deriver", None):')
+    theirs = "\n".join(line for line in source[where:source.index("\n        else:", where)].splitlines()
+                       if not line.strip().startswith("#"))      # the comment names what it must not say
+    assert "derived nothing from these experiments" in theirs
+    assert "pairwise" not in theirs and "drop-out" not in theirs and "spent-medium" not in theirs
+    # and the default path keeps the three designs, which are the ones it does read
+    default = source[source.index("else:", where):]
+    assert "pairwise (two-member) co-cultures" in default
+
+
+def entry_module():
+    from grownet import __main__ as entry
+    return entry
+
+
+def test_every_setting_the_fixture_route_cannot_apply_is_in_the_list_that_refuses_it():
+    """The seven flags the test above runs live are a sample, and the list they are checked against was
+    hand-written: four settings were added to the command line and left out of it, and the live
+    `--no-spent-medium` they include removes every arc of SMGDB00000024. Deleting any of the four leaves
+    the suite green, which is what this closes (found in review, 2026-12-22).
+
+    The question is asked of the settings themselves, from the one place that builds them: every setting
+    of a run either cannot apply to records someone else derived, and is in `FIXTURE_IGNORES`, or is one
+    of the four named here that act outside the derivation.
+    """
+    from grownet import gui
+    from grownet.__main__ import FIXTURE_IGNORES, _settings_of, build_parser
+
+    a = build_parser().parse_args(["derive", "SMGDB00000004", "--fixture", "x", "--out", "y"])
+    settings = {k for k in _settings_of(a) if k in gui.DEFAULTS}
+    # the four that are not about deriving: which studies to fetch and which partners to keep are refused
+    # a step earlier, by the single-study guard, and the last two only add sections to the report
+    acts_elsewhere = {"exclude_studies", "only_entered", "report_rates", "steady_check"}
+    assert settings - acts_elsewhere == set(FIXTURE_IGNORES), (
+        "a setting of a run is neither refused on the fixture route nor named as acting outside the "
+        "derivation")
+    # and the two settings about fetching, which this route does none of: it builds no client, so both
+    # were accepted and did nothing (found in review, 2026-12-22)
+    from grownet.__main__ import _fixture_flags
+    from grownet.__main__ import build_parser as parser
+
+    for flag in ("--no-cache", "--no-published"):
+        a = parser().parse_args(["derive", "SMGDB00000004", "--fixture", "x", "--out", "y", flag])
+        assert flag in _fixture_flags(a), flag
+    # and they are not refused on a live run, which is what they are for
+    live = parser().parse_args(["derive", "SMGDB00000004", "--live", "--out", "y", "--no-cache"])
+    assert _fixture_flags(live) == ""
+    # and each entry names a flag the parser has, so the message cannot quote one that does not exist
+    flags = {f for sub in build_parser()._subparsers._group_actions for p in sub.choices.values()
+             for action in p._actions for f in action.option_strings}
+    assert set(FIXTURE_IGNORES.values()) <= flags, set(FIXTURE_IGNORES.values()) - flags
+
+
+def test_glv_mode_says_which_settings_it_overrode_and_only_those(capsys):
+    """gLV mode overrides the metric, the derivation and the spent-media setting, and a run must be told
+    which. The metric announcement fired whenever the flag held its default, so `--metric growth_rate`
+    was told it had been overridden when nothing was, `--metric auc` was overridden in silence, and the
+    spent-media setting was never mentioned at all (found in review, 2026-12-22). Deleting the
+    announcement left the suite green."""
+    from grownet.__main__ import _resolve, build_parser
+
+    def said(extra):
+        a = build_parser().parse_args(["derive", "SMGDB00000004", "--glv-mode", "--fixture", "x",
+                                       "--out", "y", *extra])
+        _resolve(a)
+        return capsys.readouterr().err
+
+    assert "--metric auc" in said(["--metric", "auc"]), "an override of a chosen metric went unannounced"
+    assert "--metric max" in said(["--metric", "max"])
+    assert "--metric" not in said(["--metric", "growth_rate"]), "nothing was overridden here"
+    assert "--metric" not in said([]), "the default is not a choice to override"
+    # and the spent-media setting, which gLV mode also turns off
+    assert "spent-media experiments off" in said([])
+
+
+def test_two_outputs_of_one_run_cannot_name_one_file(tmp_path):
+    """`--out m.csv --report m.csv` wrote the matrix, wrote the report over it, and said it had written
+    both: the run reported two files and left one (found in review, 2026-12-22). Refused before anything
+    is derived, as the growth-rate flags are, so a run never derives and then refuses to write.
+    """
+    from grownet.__main__ import _same_file, build_parser
+
+    def parsed(*argv):
+        return build_parser().parse_args(["derive", "--live", "SMGDB00000001", *argv])
+
+    said = _same_file(parsed("--out", "m.csv", "--report", "m.csv"))
+    assert "--out and --report name the same file, m.csv" in said and "over the first" in said
+    # the same path spelled two ways is the same file
+    assert _same_file(parsed("--out", str(tmp_path / "m.csv"),
+                             "--report", str(tmp_path / "x" / ".." / "m.csv")))
+    # a matrix writes a sidecar beside --out, and that path is taken too, named as the sidecar
+    sidecar = _same_file(parsed("--out", "m.csv", "--format", "matrix", "--report", "m.about.txt"))
+    assert "which is where the matrix writes the sidecar that explains it" in sidecar
+    assert "--report names m.about.txt" in sidecar, sidecar
+    # ... and only for a matrix: another format writes no sidecar, so the name is free
+    assert _same_file(parsed("--out", "m.json", "--report", "m.about.txt")) == ""
+    # the controls: different names, /dev/null twice (it takes everything), and nothing named at all
+    assert _same_file(parsed("--out", "a.json", "--report", "b.txt")) == ""
+    assert _same_file(parsed("--out", os.devnull, "--report", os.devnull)) == ""
+    assert _same_file(parsed()) == ""
+
+
+def test_the_run_itself_refuses_two_outputs_of_one_name(tmp_path, capsys):
+    """... and the run consults that check: taking `_same_file` out of the chain the flags are checked in
+    left every test above green while the file was still overwritten, so this one drives `main` and reads
+    what it printed and what it wrote (found in the mutation pass, 2026-12-22).
+    """
+    from grownet.__main__ import main
+
+    out = tmp_path / "m.csv"
+    code = main(["derive", "--live", "SMGDB00000001", "--out", str(out), "--report", str(out)])
+    assert code == 2
+    said = capsys.readouterr().err
+    assert "--out and --report name the same file" in said, said
+    # refused BEFORE anything is derived: nothing was read and no file was written
+    assert not out.exists()
+    assert "wrote" not in said
+
+
+def test_no_cache_also_leaves_the_daily_network_out(monkeypatch):
+    """`--all --no-cache` read the network derived once a day, which is up to 36 hours old, so a run
+    asking to read everything from mGrowthDB again served a file from the repository and looked identical
+    to one without the flag (found in review, 2026-12-22). The daily network is a kept derivation, so the
+    flag that drops kept answers drops it too.
+    """
+    from grownet import __main__ as cli
+    from grownet import gui
+
+    seen = {}
+
+    def fake_run_query(client, species, settings, all_studies=False, published=True, **kw):
+        seen["published"] = published
+        raise SystemExit(7)
+
+    monkeypatch.setattr(gui, "run_query", fake_run_query)
+    for argv, expected in ((["--all"], True), (["--all", "--no-published"], False),
+                           (["--all", "--no-cache"], False),
+                           (["--all", "--no-cache", "--no-published"], False)):
+        seen.clear()
+        try:
+            cli.main(["derive", "--live", *argv, "--out", os.devnull])
+        except SystemExit:
+            pass
+        assert seen.get("published") is expected, (argv, seen)

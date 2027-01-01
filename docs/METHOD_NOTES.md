@@ -404,6 +404,106 @@ from 2 media to 20: five carbon sources and fifteen supernatants, three donors o
 the published All network moves, because the two studies this changes contribute no arcs today: derived
 live before and after, both give 35 nodes and 314 arcs, with no arc gained, lost or changed in any field.
 
+**Culture-level optical density, for a ratio only** (2026-12-20, #357, for #354). `CULTURE_TECHNIQUES` is
+plate counts and flow cytometry, never optical density (Karoline, 2026-10-07 and 2026-10-14), and the
+reason stands: a rate is invariant to a proxy's scale but not to its linearity, and OD saturates. The
+spent-medium comparison is a ratio of one proxy measured the same way on both sides, where the scale
+cancels, so Karoline opened exactly that case on 2026-12-20: "allow culture-level OD for this comparison
+only, only for the area-under-the-curve or maximum metric, never for a growth rate or a carrying capacity,
+and flag each such arc so a reader sees the proxy", and on whether the ratio says anything: "yes, in this
+particular case, an OD ratio is informative".
+
+So `adapter.RATIO_TECHNIQUES` adds optical density and `ratio_trace_replicates` reads it; the rate path
+asks for `CULTURE_TECHNIQUES` alone and the capacity path refuses any culture-level curve, both unchanged.
+An arc built on such curves says which proxy in its `technique` field, and the report names it. A caution
+of its own, `culture_level_proxy`, was built for her last clause and removed on 2026-12-21, after she saw
+what it flagged: "Spent-medium is the only evidence type that can work with OD, no other evidence type
+accepts it. We have an attribute already that lists the technique. In addition, spent-medium experiments
+are usually carried out with OD, so this flag would become redundant with spent-medium evidence."
+
+Measured live on 2026-12-20 over SMGDB00000024: the rate path reads 0 replicate curves of that study and
+the ratio path reads 719, every one of them optical density. Their lengths differ, which the comparison has
+to handle: 135 monoculture curves and 395 spent-medium curves run 17 points over 48 h, while 45 monoculture
+curves have 3 points and 144 spent-medium curves (48 experiments) have 2. An area under the curve depends
+on the window, so a comparison of these must run over a shared window, and the pairs whose window is too
+short for anything will drop out.
+
+**Spent-medium arcs** (2026-12-20, #358, for #354). A third design in the replicate comparison, on
+Karoline's decisions of 2026-12-20. The arc donor to recipient compares the recipient grown in the donor's
+cell-free supernatant with the same recipient's monoculture in the plain medium on the same carbon source
+("the control is organism grown in standard medium"), one arc per carbon source ("please pair on the sugar,
+so derive arcs specific for each medium"). The donor is not in the vessel, so the arc carries no
+`partner_abundance`: there is nothing of the donor to average over the window. For the same reason it is
+not a gLV coefficient, which multiplies the actor's abundance, and `matrix.cells` leaves it out while the
+file beside the grid says how many were left out. A run whose donor and recipient are the same SPECIES
+gives no arc, two strains and two nodes included: Karoline placed that on the diagonal of the interaction
+matrix, which this feature does not derive. 15 of SMGDB00000024's 30 self runs are such a pair (open
+question 7 below asks whether that is the line she wants). The control is
+matched on the recipient's own strain record and not on its species, since SMGDB00000024 holds four
+Bifidobacterium longum strains and matching by species gave each run four controls, which would have
+carried the differences between those strains into the ratio. A spent-medium run is also kept out of
+`monoculture_rates`: an organism in another organism's leftovers is not a monoculture of its own, so its
+rate and its plateau are not read as that organism's.
+
+**What it yields, re-derived live on 2026-12-22 over SMGDB00000024**: 146 arcs, from the 150 non-self runs
+(two have no control and two name different organisms in their description and in their record, see below).
+136 are quantified, 8 abolished, 2 obligate, and 17 rest on a single replicate of the spent side, since the
+other replicates had an area of zero. Deriving everything mGrowthDB holds goes from 314 to 460 arcs and
+from 35 to 42 organisms; counted as the published file counts them, leaving out the comparisons below the
+absence threshold, from 236 to 356. No existing arc changes except its corrected p-value, which every arc's
+does: the correction spans every comparison of the run, and there are now 146 more.
+
+**What the numbers say, and the limit of this control.** Of the 136 quantified arcs, 111 are negative and
+the median is -2.13, a four-fold drop. That is the control Karoline chose working as stated: the standard
+medium holds its carbon source and the spent medium is the carbon-free base mixed with supernatant, so most
+of the comparison is the donor having eaten the sugar. The pattern by carbon source is the interesting
+part, and it is consistent with cross-feeding on human milk oligosaccharides: on lactose **none** of the 28
+arcs is positive (median -4.48), while 4 of 27 are positive on 2'-fucosyllactose, 2 of 27 on
+lacto-N-tetraose, 9 of 27 on lacto-N-neotetraose and 10 of 27 on 3'-sialyllactose (median -0.94). A
+no-supernatant carbon-free control would separate the depletion from the effect of what was left, and this
+study holds none.
+
+**The collection time, and what the older files hold** (2026-12-20, #359, for #354). The format moved to
+`grownet.interaction_network/v6` for one arc field, `collection_time`: when the supernatant a spent-medium
+arc rests on was taken off the organism that made it, as the study words it, or `unrecorded` where it says
+nothing, which is every study mGrowthDB holds today. Karoline asked for the field with that value on
+2026-12-20, because how long the donor grew first changes what it leaves behind, so two arcs from
+supernatants collected at different times are not the same measurement, and a study that does record it can
+then be read without another format move. The field is null on every other arc, and an arc that carries one
+without spent-medium evidence is invalid: it would say a supernatant it does not rest on was collected.
+`evidence` gaining `spent_medium` moved no id, since a new value of an enum is not a new field.
+
+A merged arc carries a collection time only where every arc merged into it rests on a supernatant. Merging
+crosses evidence (Karoline, 2026-09-27), so a merge can mix a spent-medium arc with a co-culture one, and
+the result is then not a spent-medium arc.
+
+**Evidence of several kinds, settled 2026-12-21** (#367, the id moved to `/v7` with it). Karoline: "when a
+merged arc is derived from several evidences, then they should all be kept, so evidence becomes an array."
+The field had held one value, `dropout` where any arc merged in was a drop-out arc and otherwise the first
+arc's, so an arc half built from a supernatant could read as a co-culture arc. It holds the list of every
+kind now, in `EVIDENCE` order, on every arc and not only on a merged one: a field whose type depends on the
+arc makes every reader branch, and nothing else in the format says which arcs were merged before a reader
+reads it. The list does not stop the merge, so a pair measured both ways is still one arc whose strength
+averages two measurements with different controls; it says so rather than hiding half of it. **Karoline
+settled that half the same day too**, asked whether such a pair should still merge into one arc: "Keep
+merging". So the merge is unchanged, across conditions, studies and evidence, as she settled on
+2026-09-27, and what a mixed arc rests on is read from its `evidence` list.
+
+A format before `/v7` is written with the one value it always held, by its own rule, and an arc resting on
+a kind those readers do not know is left out whole rather than collapsed into one they do: collapsing it
+would tell them it rests on a co-culture alone (`packaging/publish_all.legacy_evidence`). Measured live on
+2026-12-21 over the whole of mGrowthDB, merged: 323 arcs, 2 of them resting on a co-culture comparison and
+a drop-out comparison at once, and the `/v3`, `/v4` and `/v5` files hold 233 arcs each with those 2 written
+as `dropout`, exactly as before the move.
+
+**What an installed copy is served.** A reader validates `evidence` against its own list of values and
+reports one outside it as a problem, not a note, so a single spent-medium arc in the file it fetches makes
+that whole file invalid to it and sends it to derive All live, which is the load the daily file exists to
+prevent. The value sits in a field every published format declares, so there is nothing to remove but the
+arc: the files for `/v3`, `/v4` and `/v5` leave the spent-medium arcs out, and `publish_all` says how many
+per format in the run log. Re-derived live on 2026-12-22, that is 356 arcs in the `/v6` and `/v7` files and 236 in each
+older one, which is exactly what those copies are served today.
+
 ## 9. Drop-out (leave-one-out) communities
 
 Deletion designs grow a community with one member removed and read the effect on the rest. They carry
@@ -779,12 +879,109 @@ pooled into one equation (`subcommunity.pool`), numpy 2.2.6 and scipy 1.13.0:
 
 ## Open decisions
 
+- **Taken while fixing the reader, and recorded here because they are the collaboration's to confirm.**
+  Two species notions live side by side: the donor phrase strips the brackets mGrowthDB writes round a
+  disputed genus (`[Clostridium] innocuum`), so that a description naming `Clostridium innocuum I46`
+  reaches that record, while the derivation keys its nodes on the name as written, brackets and all: a
+  node id is not the reader's to change. And an older file written for a reader of `/v3` to `/v5` no longer
+  declares the nodes and studies that only its left-out arcs carried, so those files hold 35 nodes and 8
+  studies against the current file's 42 and 9; a floating node no arc reaches is worse for a reader, but
+  dropping a study a copy has been served is a decision and not a fix. And where one record of a strain
+  name carries an NCBI taxon id and another carries none, the id now wins, so the node's id no longer
+  depends on which experiment the API listed first; no name in mGrowthDB carries two taxon values today,
+  so nothing published moves, but which of two records speaks for a strain is the collaboration's call.
+- **Open, for Karoline (2026-12-21 and 2026-12-22, from four reviews of the spent-media work): seven
+  questions the code cannot settle.** Each is written with what it would change, measured live.
+  1. **A spent side that is flat zero.** Every curve of SMGDB00000024 is blank-corrected optical density
+     whose first point is exactly 0, so the no-growth rule cannot run on it: `interaction.grew` builds its
+     rises from the replicates with a positive first value and, finding none, reports the set as grown
+     without testing it. The result is 92 quantified arcs with an empty caution list, 21 of them beyond 5
+     log2 either way (27 of all 110 quantified arcs are, which is the count a first draft of this note
+     gave for the 92); `LM8_in_ATCC15697_LAC` reports inhibition of -10.01 log2 from an area of 0.041
+     against 42.5,
+     on curves that are flat zeros with one 0.018 reading, and the study's own paper reads those traces as
+     no growth. Every such arc carries a NOTE saying the starting density could not be compared. Options:
+     leave it (the note is the record), add the `zero_at_start` caution to such an arc (a test currently
+     pins the opposite, "a ratio was taken"), or censor the comparison as `abolished`, which carries a
+     measured bound instead of a ratio.
+  2. **Two more studies of spent media.** (SMGDB00000023's four runs are read as this design now too: its
+     donors are bare designations, "spent medium of 1F187", which reach the record `Vibrio tasmaniensis
+     1F-187`.) SMGDB00000022 ("Growth of 10 OMM members in fresh mBHI and in
+     spent media of other members", 83 runs) and SMGDB00000023 (4) write "spent medium of" where
+     SMGDB00000024 writes "cell-free supernatant of"; the reader now understands both, so the tool no
+     longer calls them monocultures. They still give no arc. For 56 runs of study 22 and 2 of study 23 the
+     reason is the control: the run states no carbon source, so nothing says which monoculture to pair it
+     with, and each says so in its own line. The other 29 are refused for three other reasons, which this
+     question does not reach: 24 donors that no strain record of their study matches as the run writes it,
+     3 runs of study 22 whose description and record name different organisms, and 2 runs of study 23 of
+     one organism in its own supernatant. Their design also differs, a 1:1 mix of spent medium with FRESH
+     mBHI against a monoculture in plain mBHI, where study 24 mixes supernatant into carbon-free mZMB.
+     Measured, not estimated, and re-measured on 2026-12-22 because the first reading of it was wrong:
+     matching a control on the base medium alone where neither side states a carbon source makes study 22
+     derive 48 comparisons where it derives none today, every one quantified and every one carrying the
+     `two_replicates` caution. **41 of the 48 are present arcs**, the strongest at |log2| 2.33 against an
+     sd of 0.28 and the sharpest at 1.87 against an sd of 0.09, and 7 fall below the absence threshold. An earlier version of this note said none of them
+     reaches the threshold, which is false: what the option adds is 41 findings over 10 organisms, not a
+     list of comparisons recorded as absent. Question: should a control be matched that way, or do these
+     runs stay out?
+  3. **A sibling strain of one species.** `self_run` drops a run where the donor and the recipient are the
+     same species, which is her wording ("the organism grown in its own spent medium"). In SMGDB00000024
+     that drops 15 runs between two DIFFERENT nodes of the network: the donor B. longum subsp. infantis
+     ATCC 15697 (node `ncbi:391904`) and the recipients M12, D4 and SC664 (node `bifidobacterium longum`,
+     their shared taxon id refused as a join key). Those are the comparisons the study's paper reports.
+     Question: species, as now, or the node the derivation builds?
+  4. **A spelling of one donor that splits one medium in two.** SMGDB00000022 writes one donor as
+     `Lactobacillus reuteri I49` in eight descriptions and as `Limosilactobacillus reuteri I49` in the
+     ninth, a genuine rename. The medium rule copies the description's words, so that study reports two
+     media where it has one (`mBHI (+spent of lactobacillus reuteri i49)` and `... limosilactobacillus
+     ...`), and the two groups are never pooled as replicates of one condition. Nothing depends on it
+     today, since that study derives no arc. Question: should the medium label name the strain RECORD the
+     donor phrase reaches, rather than the description's own spelling, which would also change the labels
+     of SMGDB00000024, or does `media.NAME_ALIASES` get an entry per rename?
+
+  5. **A merged arc that rests on a supernatant and a co-culture.** The notes above say such an arc "is
+     then not a spent-medium arc"; the adjacency matrix leaves it out whole, as it leaves out every arc
+     resting on a supernatant, so the co-culture half's number is no longer in the cell where it used to
+     be, and the README beside the grid says how many such arcs there are. The file written for a reader
+     of an older id has the same question in a sharper form: that field holds ONE value, so the pre-/v7
+     merge rule writes "biculture" and tells that reader the arc rests on a co-culture alone. Leaving
+     every multi-kind arc out of those files instead would take arcs their readers have always been
+     served. No pair in mGrowthDB is measured both ways today, so no published file holds such an arc at
+     all: the 2 that rest on both a co-culture and a drop-out comparison appear only when the advanced
+     setting Merge parallel arcs is on, which the published All derivation does not use. Questions: leave such an arc out of
+     the matrix with the README naming it, as now, or keep its median in the cell; and in an older file,
+     keep the one value those readers always saw, as now, or leave the arc out as the /v3 to /v5 files
+     already leave out every arc resting on a supernatant?
+
+  6. **What a control has to share with the run, beyond the carbon source.** The code requires the control
+     to be in the same BASE medium as well (mBHI against mBHI, mZMB against mZMB), which was added while
+     fixing the donor reader and not asked. It refuses no control in mGrowthDB today, so nothing published
+     moves: study 24 derives the same arcs with the requirement patched out, to the digit. On a corpus that
+     exercises it (a study offering the recipient's monoculture on the same sugar in a different base, a
+     defined medium against a rich one) it drops that control and the run yields no arc, and the reason
+     the report gives names both requirements, the base medium and the carbon source. Question: keep it, so that a comparison
+     never crosses two base media, or allow a control in another base and say so on the arc as a caution?
+
+  7. **Two strains whose species is written "sp."** `self_run` treats "Bacteroides sp. 3_1_23" and
+     "Bacteroides sp. 2_1_22" as two organisms, so a run of one in the other's supernatant is an arc; by
+     the plain genus-and-species rule they read as one species and the run would be out of scope. Those two
+     records are SMGDB00000010's, each under a taxon id of its own, and that study has no spent-medium run,
+     so nothing changes today. Note the two nodes of such an arc would both carry the species
+     "bacteroides sp.", which is how the derivation keys them. Question: an unidentified species is its own
+     organism, as now, or does an arc between two of them wait for mGrowthDB to name them?
+
+- **Settled 2026-12-21 (#367): a merged arc keeps every kind of evidence it rests on, and such pairs go on
+  merging.** Karoline: "when a merged arc is derived from several evidences, then they should all be kept,
+  so evidence becomes an array", and, asked whether a pair measured both in co-culture and in a supernatant
+  should still merge into one arc, "Keep merging". The field is a list on every arc and the id moved to
+  `/v7`; see the format section above. Option 2 of that issue, keeping such pairs apart, is declined.
 - **Settled 2026-10-12 (#266): one format bump to `/v4`.** Karoline: "for 1-6, go with your
   recommendations", which for this item was one bump to `grownet.interaction_network/v4` with
   `metric_unit`, `window` and `window_unit` on the edge, and a node field `taxon_id_refused` beside
   `taxon_id` as mGrowthDB gives it (option b). All of it shipped in `/v4`; the current format is `/v5`, which
   adds `technique` on the edge and `merged_nodes` on the node, with `steady_state` as a new value of
-  `evidence`. The question as it was put on 2026-10-11 follows. Three things a reader who did not run
+  `evidence`; the current format is `/v6`, which adds `collection_time` on the edge, with `spent_medium` as a
+  new value of `evidence`. The question as it was put on 2026-10-11 follows. Three things a reader who did not run
   the tool cannot establish from the file need a field the format does not have: `metric_unit`, because
   all 223 corpus arcs carry a `metric_with`/`metric_without` pair and 190 of them carry no unit field of
   any kind while the All network mixes three units (#214); `window` and `window_unit`, because the

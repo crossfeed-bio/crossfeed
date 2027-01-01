@@ -155,6 +155,11 @@ button.switch.on .knob {{ left: auto; right: 1px; background: #fff; }}
 details {{ margin-top: 1.1rem; border-top: 1px solid var(--line); padding-top: .8rem; }}
 summary {{ cursor: pointer; font-weight: 600; }}
 .row {{ margin: .55rem 0; }}
+/* a heading inside Advanced settings, over the rows it covers: the settings were one flat list, and
+   Karoline asked for the comparisons of the default derivation to sit together (2026-12-20) */
+.group {{ margin: 1.2rem 0 .4rem; padding-top: .7rem; border-top: 1px solid var(--line);
+         font-weight: 600; }}
+.group .muted {{ display: block; font-weight: 400; }}
 .note {{ background: var(--panel); border: 1px solid var(--line); padding: .7rem .9rem; border-radius: 8px; }}
 .result {{ margin-top: 1.4rem; border-top: 1px solid var(--line); padding-top: .4rem; }}
 .scroll {{ overflow-x: auto; }} .legend svg {{ max-width: 100%; height: auto; }}

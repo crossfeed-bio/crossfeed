@@ -701,8 +701,12 @@ class SteadyStateDeriver:
     method = METHOD
     no_growth_rule = False
     # it reads chemostat steady states only, so none of the comparison's settings reaches it
-    ignores = ("metric", "rate_method", "rate_window", "include_dropout", "include_non_batch",
-               "no_growth_alpha", "no_growth_factor", "capacity_max_fall")
+    # and `correction`: every record of this form carries p_value, q_value and significance as None, so
+    # `adjust_significance` has nothing to act on and --correction by gives byte-identical arcs, where
+    # under the comparison it moves every q-value. The report printed the value a reader typed with no
+    # "not read by this derivation" beside it (found in review, 2026-12-22).
+    ignores = ("metric", "rate_method", "rate_window", "include_dropout", "include_spent_medium", "include_non_batch",
+               "no_growth_alpha", "no_growth_factor", "capacity_max_fall", "correction")
     needs_client = True
     statistics = {
         "test": "none: the spread of each coefficient is a bootstrap over the vessels (or pooled runs) of every "
@@ -951,7 +955,7 @@ class SteadyStateDeriver:
                         "strength_bound": None,
                         "bound_rule": ("no ratio: at this partner level the fitted row puts the organism's "
                                        "net growth at or below zero" if strength is None else ""),
-                        "metric": METRIC, "method": METHOD, "evidence": "steady_state",
+                        "metric": METRIC, "method": METHOD, "evidence": ["steady_state"],
                         "quality": [], "cautions": [], "notes": notes,
                         "cultivation_mode": "chemostat", "medium": group["medium"], "condition": label,
                         # how the target was measured: one technique per organism within a fit (`_by_technique`)
