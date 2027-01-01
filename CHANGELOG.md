@@ -320,6 +320,16 @@ content.
 
 ### Fixed
 
+- **The integrated form no longer reads a run in another organism's spent medium as a monoculture**
+  (#365, authorized by Karoline on 2027-01-01). A recipient grown in a donor's cell-free supernatant is
+  one strain in the vessel, so that form collected it as a monoculture of the recipient, where the growth
+  rate and the plateau are the spent medium's rather than the organism's own. The replicate comparison has
+  refused such a run since this release's spent-medium work went in; this form has its own reading and did
+  not, and it reported nothing at all, so the run left no trace. Both readings now refuse it with one
+  wording, and a test drives the same run through both. No published number moves: the three studies whose
+  runs this reader understands hold 267 single-strain spent-medium runs between them and not one with a
+  usable per-strain series, which is all that form reads (measured live, 2027-01-01).
+
 - **One unreachable read of the published artifact no longer costs a day of freshness** (#275, instance
   in #333). The daily All publish reads the artifact it would replace, so that a derivation which
   collapsed is refused, and it fails closed when that read does not succeed. It read once: on 2026-11-08
