@@ -1170,8 +1170,12 @@ class IntegratedDeriver:
     # for, and each arc's own `metric` reads integrated:two_stage. It derives no drop-out arc, so
     # `include_dropout` is inert; it has no rate window or rate estimator, because the rate IS a fitted
     # parameter of the row; and the two no-growth knobs belong to the rule it does not have (#215 item 3).
-    ignores = ("metric", "rate_method", "rate_window", "include_dropout",
-               "no_growth_alpha", "no_growth_factor")
+    # and `capacity_max_fall`: `_measured_plateau` is the only place in this form that could read a
+    # decline limit, and it is called without one, so the report printed the value a reader typed with
+    # no "not read by this derivation" beside it. The steady-state form declares it already (found in
+    # review, 2026-12-22; the measured-plateau path is unreached on today's corpus, so nothing moves).
+    ignores = ("metric", "rate_method", "rate_window", "include_dropout", "include_spent_medium",
+               "no_growth_alpha", "no_growth_factor", "capacity_max_fall")
     needs_client = True
     # this form runs no Welch test and compares no replicate sets, so it says what it does run (#142
     # item 5). The t statistic is the one `_arc_statistics` builds: the mean of the per-replicate log2
@@ -1214,11 +1218,13 @@ class IntegratedDeriver:
         self.include_non_batch = include_non_batch
 
     def derive(self, study: dict, exps: list):
+        from . import spent
         from .adapter import replicates_for_experiment
         from .derive import (
             BATCH,
             CONDITIONS_UNVERIFIED,
             SINGLE_REPLICATE,
+            SPENT_NOT_MONOCULTURE,
             TWO_REPLICATES,
             WINDOW_PARTIAL,
             _choose_monocultures,
@@ -1230,6 +1236,7 @@ class IntegratedDeriver:
             media_identity,
             run_group,
             select_experiments,
+            spent_run_label,
             strain_identities,
             techniques_of,
             why_no_monoculture,
@@ -1267,6 +1274,14 @@ class IntegratedDeriver:
                 continue
             members = _members(exp)
             if not members:
+                continue
+            if len(members) == 1 and spent.donor_phrase(exp):
+                # ONE strain in the vessel is not always a monoculture. A recipient grown in a donor's
+                # cell-free supernatant has the donor absent, so its rate and its plateau are the spent
+                # medium's and not the organism's, and the branch below would hand them to stage 1 as
+                # r_i and A_ii. `derive.monoculture_rates` has refused such a run since #358 and this
+                # form did not, which is #365. Before the replicates are read, so it costs no request.
+                skipped.append((spent_run_label(members[0], exp), SPENT_NOT_MONOCULTURE))
                 continue
             reps, skips = replicates_for_experiment(self.client, exp, spike)
             skipped += skips
@@ -1446,9 +1461,12 @@ class IntegratedDeriver:
                     if window.get("share") is not None and window["share"] < WINDOW_SHARE_CAUTION:
                         cautions.append(WINDOW_PARTIAL)
                     src, tgt = _identity(identities, partner), _identity(identities, target)
+                    # the node's own name where several strains share it, as the replicate comparison does:
+                    # one node carried one label there and the first strain's name here (found in review,
+                    # 2026-12-22)
                     records.append({
-                        "source": src["id"], "source_name": partner,
-                        "target": tgt["id"], "target_name": target,
+                        "source": src["id"], "source_name": src.get("name") or partner,
+                        "target": tgt["id"], "target_name": tgt.get("name") or target,
                         "source_taxon_id": src["taxon_id"], "source_species": src["species"],
                         "source_identity": src["identity"],
                         "target_taxon_id": tgt["taxon_id"], "target_species": tgt["species"],
@@ -1486,7 +1504,7 @@ class IntegratedDeriver:
                         "strength_bound": None,
                         "bound_rule": (SUPPRESSED_RULE if strength is None else ""),
                         "metric": METRIC,
-                        "method": METHOD, "evidence": "biculture",
+                        "method": METHOD, "evidence": ["biculture"],
                         "quality": quality, "cautions": cautions, "notes": list(row_notes),
                         "cultivation_mode": cultivation(exp),
                         "medium": medium, "condition": exp.get("name", ""),

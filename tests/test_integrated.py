@@ -125,6 +125,53 @@ def test_a_curve_that_starts_at_zero_or_never_rises_gives_no_fit():
     assert fit["coefficients"] == {} and "no positive" in fit["reason"]
 
 
+def test_a_run_in_another_organism_s_spent_medium_is_not_collected_as_a_monoculture():
+    """Karoline authorized this on 2027-01-01, "Build it" (#365).
+
+    A recipient grown in a donor's cell-free supernatant is one strain in the vessel, so this form
+    collected it as a monoculture of that organism, and stage 1 would fit the organism's own rate and
+    self-limitation from curves measured in what something else left behind. `derive.monoculture_rates`
+    has refused exactly that since #358; this form has its own reading and did not.
+
+    mGrowthDB holds no spent-medium study with per-strain series, so the curve here is synthetic. That is
+    the point: the guard does not wait for such a study to arrive. Measured live on 2027-01-01, the three
+    studies whose runs this reader understands hold 267 single-strain spent-medium runs between them and
+    not one with a usable per-strain series, so nothing published moves.
+
+    What the gap cost was silence. On a study holding only such a run this form returned no record AND no
+    skipped entry, where the replicate comparison names the run and says why.
+    """
+    from test_growth_rates import _client, _mono
+
+    from grownet.derive import SPENT_NOT_MONOCULTURE, monoculture_rates
+    from grownet.integrated import IntegratedDeriver
+    mono = _simulate([0.4], [[-4.0e-10]], [1.0e7])
+    client = _client({(1, "A"): [(t, row[0], None) for t, row in zip(*mono, strict=True)]})
+    run = _mono("E1", "A", [(1, "r1")])
+    run["description"] = ("A was cultured in carbon-free mZMB and cell-free supernatant of B grown on "
+                          "lactose (ratio 1:1).")
+
+    records, skipped = IntegratedDeriver(client=client).derive({"id": "S1"}, [run])
+    assert records == []
+    # the organism, then the experiment as a reader can look it up, and the reason, spelled out here
+    # rather than read off the module so the assertion is not its own subject
+    assert skipped == [("A [A alone]", "grown in another organism's spent medium, so not a monoculture "
+                        "of its own: no growth rate and no carrying capacity from it")]
+
+    # THE SAME run through the replicate comparison's reading, which refused it first: same label, same
+    # reason, so the two cannot drift apart. Either side writing its own wording fails this.
+    _, refused = monoculture_rates(client, [run])
+    assert refused == skipped
+    assert [why for _, why in skipped] == [SPENT_NOT_MONOCULTURE]
+
+    # a single-strain run that is NOT in a spent medium is still collected, so the guard is the donor
+    # phrase and not the member count
+    plain = _mono("E2", "A", [(1, "r1")])
+    plain["description"] = "A was cultured in mZMB with 2% (w/v) lactose."
+    _, other = IntegratedDeriver(client=client).derive({"id": "S1"}, [plain])
+    assert SPENT_NOT_MONOCULTURE not in [why for _, why in other]
+
+
 # ---- the Deriver ------------------------------------------------------------------------------------
 
 def test_the_deriver_emits_arcs_whose_strength_is_the_effect_at_the_measured_abundance():
@@ -1328,3 +1375,46 @@ def test_fitted_plateaus_of_one_unit_by_two_techniques_are_not_pooled():
         ((row, why),) = got["capacity_left_out"]
         assert why.startswith("its plateau is in Cells/mL by 16s, and this organism's capacity is taken from "
                               "Cells/mL by fc, which has more time points (12 against 7)")
+
+
+def test_an_integrated_arc_names_a_pooled_node_for_the_species_its_strains_share():
+    """One node, one name, whichever derivation produced the arc.
+
+    `derive` names such a node for the species (found in review, 2026-12-21, after arcs of three B. longum
+    strains all said M12); this deriver built its names from the raw strain name, so the same node read as
+    one species on the replicate comparison and as the first strain seen here (found in review,
+    2026-12-22). No study yields integrated arcs through a pooled node today.
+    """
+    from test_growth_rates import _client, _co, _mono
+
+    from grownet.integrated import IntegratedDeriver
+    longum, bifidum = "Bifidobacterium longum M12", "Bifidobacterium bifidum JCM 1254"
+    sibling = "Bifidobacterium longum D4"
+    r = [0.4, 0.3]
+    A = [[-4.0e-10, 2.0e-10], [0.0, -3.0e-10]]
+    mono_a = _simulate([0.4], [[-4.0e-10]], [1.0e7])
+    mono_b = _simulate([0.3], [[-3.0e-10]], [5.0e8])
+    co = _simulate(r, A, [1.0e7, 5.0e8])
+
+    def series(times, values, which=0):
+        return [(t, row[which], None) for t, row in zip(times, values, strict=True)]
+
+    def taxon(exp, by_name):
+        for strain in exp["communityStrains"]:
+            strain["NCBId"] = by_name[strain["name"]]
+        return exp
+
+    ids = {longum: 216816, sibling: 216816, bifidum: 398514}
+    client = _client({(1, longum): series(*mono_a), (2, bifidum): series(*mono_b),
+                      (3, longum): series(*co, 0), (3, bifidum): series(*co, 1)})
+    exps = [taxon(_mono("E1", longum, [(1, "r1")]), ids),
+            taxon(_mono("E2", bifidum, [(2, "r1")]), ids),
+            taxon(_co("E3", longum, bifidum, [(3, "r1")]), ids),
+            # the sibling strain, which gives this node its second name and no curves of its own
+            taxon(_mono("E4", sibling, []), ids)]
+    records, _skipped = IntegratedDeriver(client=client).derive({"id": "S1"}, exps)
+    # two strains share taxon 216816, so the id is refused as a join key and the node is keyed by name
+    arcs = [a for a in records if a.get("target") == "bifidobacterium longum"]
+    assert arcs, records
+    assert {a["target_name"] for a in arcs} == {"Bifidobacterium longum"}, arcs
+    assert all(a["source_name"] == bifidum for a in arcs), arcs

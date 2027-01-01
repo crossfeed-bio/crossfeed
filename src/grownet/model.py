@@ -43,19 +43,74 @@ from dataclasses import asdict, dataclass, field, fields
 # genus node stands for, and in the same release one value of `evidence`, `steady_state`, for the arcs of the
 # steady-state derivation, which a v4 reader's enum does not hold (found in a second review: this comment
 # said only the two fields). Nothing a v4 field means changes for the values it had.
-SCHEMA = "grownet.interaction_network/v5"
+# v6 (Karoline, 2026-12-20, on the spent-media feature: "OK for all your suggestions, including the field
+# that says unrecorded, so we can include this important info in the future"): one edge field,
+# `collection_time`, when the supernatant a spent-medium arc rests on was taken off the donor. Her own
+# experiments showed that the time of collection changes the result, and mGrowthDB has no field for it, so
+# an arc says "unrecorded" rather than saying nothing, and a study that records it can be read without
+# another format move. `evidence` gaining `spent_medium` in the same release moved nothing: a new value of
+# an enum is not a new field, and a v5 reader's enum refusing it is handled where the older files are
+# written, not here.
+# v7 (Karoline, 2026-12-21, settling #367: "when a merged arc is derived from several evidences, then they
+# should all be kept, so evidence becomes an array"): `evidence` holds a LIST of the values an arc rests
+# on, on every arc and not only on a merged one, so a reader never branches on the type. It had held one
+# value, and a merged arc had to pick: `dropout` where any arc merged into it was a drop-out arc, otherwise
+# the first arc's value, which left the rest of what it rests on unsaid. The field keeps its name and gains
+# no sibling, so `format-fields` cannot see this: it is a change of what the field HOLDS, which is the case
+# the contract says to move the id for by hand. An older file is written with one value, by the rule above,
+# so a reader of any older id sees exactly what it saw before (`packaging/publish_all.legacy_evidence`).
+SCHEMA = "grownet.interaction_network/v7"
 # Older ids a reader still accepts, newest first. A v0 document is valid: its `significance` means what v0
 # said it means, which is why `grownet validate` names the version it read.
-PREVIOUS_SCHEMAS = ("grownet.interaction_network/v4", "grownet.interaction_network/v3",
+PREVIOUS_SCHEMAS = ("grownet.interaction_network/v6", "grownet.interaction_network/v5",
+                    "grownet.interaction_network/v4", "grownet.interaction_network/v3",
                     "grownet.interaction_network/v2", "grownet.interaction_network/v1",
                     "grownet.interaction_network/v0")
 KNOWN_SCHEMAS = (SCHEMA, *PREVIOUS_SCHEMAS)
+# The id at which `evidence` became a list of every kind an arc rests on, where it was one value (#367).
+EVIDENCE_LIST_FROM = 7
+
+
+def holds_one_evidence(schema_id: str) -> bool:
+    """Whether a document of this id holds ONE `evidence` value rather than the list /v7 made it.
+
+    One place for the rule, because three answers hang on it: which form `validate_document` demands,
+    which form the published schema demands of a document of that id, and which form `publish_all` writes
+    into the file for an older format's readers. Written as a property of the id, not as "every id but the
+    current one": that spelling meant the next move of the format would have called every /v7 document
+    invalid and published a /v7 file with a bare string in it (both found in review, 2026-12-21).
+
+    An id this cannot read raises rather than guessing: a guess here writes a file that every reader of
+    that id refuses, and the convention is `/v<integer>` everywhere.
+    """
+    try:
+        return int(schema_id.rsplit("/v", 1)[1]) < EVIDENCE_LIST_FROM
+    except (IndexError, ValueError):
+        raise ValueError(f"{schema_id!r} does not end in /v<integer>, so which form of `evidence` it "
+                         "declares cannot be told; every id in KNOWN_SCHEMAS has to follow that shape") \
+            from None
 EFFECTS = ("facilitation", "inhibition", "neutral")
 # what an edge was derived from: a mono versus bi-culture comparison (a direct interaction), or a full
-# versus drop-out community comparison (not necessarily direct: strictly a hyper-arc, kept as an arc), or a
+# versus drop-out community comparison (not necessarily direct: strictly a hyper-arc, kept as an arc), a
+# spent-medium comparison (the target in the source's cell-free supernatant against the target in the plain
+# medium on the same carbon source: the source is not in the vessel, so the arc is the effect of what it
+# left behind, and it is no gLV coefficient, since a coefficient multiplies the actor's abundance), or a
 # gLV row fitted to the chemostat steady states of sub-communities (an effective coefficient: an effect
 # that needs a third organism is folded into the pairs; the steady-state derivation)
-EVIDENCE = ("biculture", "dropout", "steady_state")
+EVIDENCE = ("biculture", "dropout", "steady_state", "spent_medium")
+SPENT_MEDIUM = "spent_medium"
+
+
+def as_evidence(value) -> tuple:
+    """`value` as the tuple the field holds from v7, in `EVIDENCE` order and without repeats.
+
+    One string is a list of one, which is how a document of any older id is read: its `evidence` holds a
+    single value and means exactly the list of that one value. None and "" are the empty tuple.
+    """
+    if value is None or value == "":
+        return ()
+    values = (value,) if isinstance(value, str) else tuple(value)
+    return tuple(v for v in EVIDENCE if v in values) + tuple(v for v in values if v not in EVIDENCE)
 # what the comparison could say about the target's growth (grownet.interaction)
 OUTCOMES = ("quantified", "obligate", "abolished", "no_growth")
 # why an edge is low quality: hidden by default and never read as the absence of an interaction
@@ -157,7 +212,11 @@ class Edge:
     metric: str = ""              # the growth property compared (for example auc)
     quality: tuple = ()           # QUALITY_FLAGS that make the edge low quality; empty means no issue found
     notes: tuple = ()             # informative remarks that do not disqualify (an excluded outlier)
-    evidence: str | None = None   # one of EVIDENCE, or None when unknown
+    # every kind of comparison this arc rests on, in `EVIDENCE` order; empty where nothing is recorded.
+    # A list on every arc from v7, since a merged arc keeps all of them (Karoline, 2026-12-21) and a field
+    # whose type depends on the arc makes every reader branch. `as_evidence` reads an older file's one
+    # value into a list of one.
+    evidence: tuple = ()
     community: tuple = ()         # Node ids of the community the edge was derived from, when applicable
     cautions: tuple = ()          # CAUTIONS: shown to the reader, without making the edge low quality
     experiments: tuple = ()       # ids of the experiments whose replicates the edge compares (its origin)
@@ -238,6 +297,12 @@ class Edge:
     # the co-culture and the monoculture rate, so it names both if they differ. "unrecorded" where
     # mGrowthDB names none. Empty in a file older than v5
     technique: str = ""
+    # when the supernatant of a spent-medium arc was taken off the donor, as the study words it ("stationary
+    # phase", "24 h"), or "unrecorded" where it says nothing, which is every study mGrowthDB holds today
+    # (v6). None on any other arc: there is no supernatant to have collected. Karoline asked for the field
+    # on 2026-12-20, with the "unrecorded" value, because the collection time changes what such an
+    # experiment measures and mGrowthDB has nowhere to record it yet
+    collection_time: str | None = None
     rate_stage_method: str = ""
     rate_stage_n: int | None = None
     merged_arcs: int | None = None  # arcs merged into this one (register item 14), None when not merged
@@ -261,8 +326,15 @@ class Edge:
                 problems.append(f"edge {self.source}->{self.target}: caution {flag!r} not in {CAUTIONS}")
         if self.outcome is not None and self.outcome not in OUTCOMES:
             problems.append(f"edge {self.source}->{self.target}: outcome {self.outcome!r} not in {OUTCOMES}")
-        if self.evidence is not None and self.evidence not in EVIDENCE:
-            problems.append(f"edge {self.source}->{self.target}: evidence {self.evidence!r} not in {EVIDENCE}")
+        if isinstance(self.evidence, str) or not all(v in EVIDENCE for v in self.evidence):
+            problems.append(f"edge {self.source}->{self.target}: evidence {self.evidence!r} is not a list "
+                            f"of {EVIDENCE}")
+        # the field is when a supernatant was collected, so it means nothing on an arc that rests on none,
+        # and a reader filtering on it would silently take such an arc for a spent-medium one
+        if self.collection_time is not None and SPENT_MEDIUM not in self.evidence:
+            problems.append(f"edge {self.source}->{self.target}: collection_time "
+                            f"{self.collection_time!r} on evidence {self.evidence!r}, where only "
+                            f"{SPENT_MEDIUM} rests on a collected supernatant")
         if not self.study_ids:
             problems.append(
                 f"edge {self.source}->{self.target}: no study_ids "
@@ -341,6 +413,8 @@ class InteractionNetwork:
             e["cautions"] = tuple(e.get("cautions", ()))
             e["experiments"] = tuple(e.get("experiments", ()))
             e["strength_range"] = tuple(e.get("strength_range", ()))
+            # one value in a document of an older id, a list from v7: either reads as the list it means
+            e["evidence"] = as_evidence(e.get("evidence"))
             e["merged_pairs"] = tuple(e.get("merged_pairs", ()))
             net.add_edge(Edge(**e))
         return net

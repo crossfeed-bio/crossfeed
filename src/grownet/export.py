@@ -7,7 +7,7 @@ networkx, and Gephi read, so a grownet network drops straight into an existing n
 Dependency-free (standard library xml only). The graph is directed, and every edge keeps its effect,
 strength, significance (-log10 of the q-value), the q-value, condition, method, the space-joined
 study_ids (the edge-level attribution), and
-when known the evidence (biculture, dropout or steady_state), the community, the space-joined cautions,
+the evidence it rests on, joined by "; " where it rests on several, the community, the space-joined cautions,
 and the space-joined ids of the experiments the edge compares.
 
 **A list whose members can contain a space is joined with "; ", not " ".** `community` holds NODE IDS and
@@ -139,6 +139,7 @@ _KEYS = [
     ("e_window_unit", "edge", "window_unit", "string"),
     ("e_vs_other_removals", "edge", "vs_other_removals", "double"),
     ("e_technique", "edge", "technique", "string"),
+    ("e_collection_time", "edge", "collection_time", "string"),
     ("e_rate_stage_method", "edge", "rate_stage_method", "string"),
     ("e_rate_stage_n", "edge", "rate_stage_n", "int"),
     ("e_merged_arcs", "edge", "merged_arcs", "int"),
@@ -258,7 +259,8 @@ def to_graphml(net: InteractionNetwork, pretty: bool = True) -> str:
         _data(ed, "e_metric", e.metric)
         _data(ed, "e_quality", " ".join(e.quality))
         _data(ed, "e_notes", "; ".join(e.notes))
-        _data(ed, "e_evidence", e.evidence)
+        # GraphML holds no list in an attribute: the values joined, in the format's order
+        _data(ed, "e_evidence", "; ".join(e.evidence))
         # "; " and not " ": `community` holds NODE IDS, and a node id under identity "name" is a
         # lowercase species name with a space in it, so a space-joined 14-member community read as a
         # 16-member one whose two extra members were word fragments. On the default corpus 115 of 145
@@ -295,6 +297,7 @@ def to_graphml(net: InteractionNetwork, pretty: bool = True) -> str:
                      "coefficient_sd_from_rate_stage", "se_replicates", "se_rate_stage",
                      "se_rate_selection", "rate_selection_spread",
                      "metric_unit", "window", "window_unit", "vs_other_removals", "technique",
+                     "collection_time",
                      "rate_stage_method", "rate_stage_n", "fit_window_share",
                      "rate_mismatch_to_zero"):
             _data(ed, f"e_{name}", getattr(e, name, None))

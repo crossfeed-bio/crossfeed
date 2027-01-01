@@ -35,7 +35,7 @@ from collections.abc import Iterable
 
 from . import __version__, tls
 from .brand import NAME
-from .model import Edge, InteractionNetwork, Node, Study
+from .model import Edge, InteractionNetwork, Node, Study, as_evidence
 
 MGROWTHDB_API = "https://mgrowthdb.gbiomed.kuleuven.be/api/v1"
 API_DOCS = "https://mgrowthdb.readthedocs.io/en/latest/api.html"
@@ -614,7 +614,20 @@ def records_to_network(records: Iterable[dict], meta: dict | None = None) -> Int
     for r in records:
         for side in ("source", "target"):
             nid = r[side]
-            if nid not in net.nodes:
+            if nid in net.nodes:
+                # One node id, two spellings: mGrowthDB writes "Bacteroides thetaiotaomicron Cato VIP
+                # 5482" in one study and "... VPI-5482" in another, under one taxon id, and the FIRST
+                # record seen took the node's name, so which spelling a reader of the All network meets
+                # depended on the order the studies came back in (found in review, 2026-12-22, the same
+                # order dependence `strain_identities` was fixed for the day before). The spellings are
+                # sorted and the first is kept, so the label is the same whatever the order; today that
+                # leaves every published label where it was.
+                said = r.get(f"{side}_name", "") or ""
+                have = net.nodes[nid].name or ""
+                if said and have and said < have:          # Node is frozen: replace it, keeping the rest
+                    import dataclasses
+                    net.nodes[nid] = dataclasses.replace(net.nodes[nid], name=said)
+            else:
                 net.add_node(Node(id=nid, name=r.get(f"{side}_name", ""), taxon_id=r.get(f"{side}_taxon_id", ""),
                                   species=r.get(f"{side}_species", ""), identity=r.get(f"{side}_identity", ""),
                                   taxon_id_refused=r.get(f"{side}_taxon_id_refused", "") or "",
@@ -633,7 +646,7 @@ def records_to_network(records: Iterable[dict], meta: dict | None = None) -> Int
             strength=r.get("strength"), significance=r.get("significance"), q_value=r.get("q_value"),
             condition=r.get("condition", ""), method=r.get("method", ""),
             study_ids=tuple(st["id"] for st in studies) if r.get("studies") else (sid,),
-            evidence=r.get("evidence"), community=tuple(r.get("community", ())),
+            evidence=as_evidence(r.get("evidence")), community=tuple(r.get("community", ())),
             p_value=r.get("p_value"), weight=r.get("weight"), effect_over_sd=r.get("effect_over_sd"),
             status=r.get("status"), sd=r.get("sd"), se=r.get("se"),
             n_with=r.get("n_with"), n_without=r.get("n_without"),
@@ -663,6 +676,7 @@ def records_to_network(records: Iterable[dict], meta: dict | None = None) -> Int
             metric_unit=r.get("metric_unit", "") or "", window=r.get("window"),
             window_unit=r.get("window_unit", "") or "", vs_other_removals=r.get("vs_other_removals"),
             technique=r.get("technique", "") or "",
+            collection_time=r.get("collection_time"),
             rate_stage_method=r.get("rate_stage_method", "") or "",
             rate_stage_n=r.get("rate_stage_n"),
             merged_arcs=r.get("merged_arcs"), strength_range=tuple(r.get("strength_range", ())),

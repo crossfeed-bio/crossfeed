@@ -425,7 +425,9 @@ def test_what_graphml_emits_for_an_arc_the_cytoscape_payload_emits_too():
                          "OPTIONAL_EDGE_COLUMNS when an arc may lack them")
     # and the exception is real: the value travels, under the other key, and it is still needed
     for field, key in under_another_key.items():
-        assert data[key] == getattr(arc, field), f"{field} does not reach Cytoscape as {key}"
+        # the field holds a list from /v7 and a Cytoscape column holds no list, so the values joined, as
+        # GraphML takes them: one arc resting on two kinds is one column saying both (#367)
+        assert data[key] == "; ".join(getattr(arc, field)), f"{field} does not reach Cytoscape as {key}"
         assert field not in payload, f"{field} is sent under its own name now: drop the exception"
 
 

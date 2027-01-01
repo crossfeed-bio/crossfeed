@@ -255,7 +255,8 @@ def test_the_page_and_the_command_line_start_from_the_same_defaults():
     # setting is mapped to its option here, so a new setting without a mapping fails too
     from grownet.__main__ import build_parser
     a = build_parser().parse_args(["derive", "--live", "--species", "x"])
-    cli = {"metric": a.metric, "rate_method": a.rate_method, "rate_window": a.rate_window,
+    cli = {"metric": a.metric if a.metric is not None else gui.DEFAULTS["metric"],
+           "rate_method": a.rate_method, "rate_window": a.rate_window,
            "spike_factor": a.spike_factor, "capacity_max_fall": a.capacity_max_fall,
            "absence_threshold": a.absence_threshold,
            "include_low_quality": a.include_low_quality, "include_absent": a.include_absent,
@@ -269,8 +270,14 @@ def test_the_page_and_the_command_line_start_from_the_same_defaults():
            # `--derivation` parses to None, meaning "not given", so gLV mode can tell a reader's own
            # choice from one it filled in; what must match the page is the value a run resolves to
            # (2026-10-10). `_derive` does this resolution.
+           "include_spent_medium": not a.no_spent_medium,
            "derivation": a.derivation if a.derivation is not None else gui.DEFAULTS["derivation"]}
     assert a.derivation is None, "the flag carries no default of its own; the page's is the one default"
+    # and `--metric` is the same since 2026-12-22: gLV mode overrides the metric and announced the
+    # override whenever the flag held its default, so a reader who wrote `--metric growth_rate` was told
+    # it had been overridden while a reader who wrote `--metric auc` was not told at all. A run cannot
+    # tell a choice from a default that is filled in before it is read
+    assert a.metric is None, "the flag carries no default of its own; the page's is the one default"
     assert set(cli) == set(gui.DEFAULTS)
     assert {k: v for k, v in cli.items() if v != gui.DEFAULTS[k]} == {}
 
@@ -889,12 +896,15 @@ def test_the_page_and_the_command_line_mean_the_same_by_glv_mode():
     from grownet.gui import DEFAULTS, glv_mode
     applied = glv_mode(dict(DEFAULTS))
     assert applied["report_rates"] is True and applied["include_dropout"] is False
+    # and the spent-medium comparison, which is no gLV coefficient either: the actor is not in the vessel,
+    # so there is no abundance for a coefficient to multiply (#360)
+    assert applied["include_spent_medium"] is False
     # the two Karoline named, the metric the coefficients of #119 need, and the derivation that fits a
     # coefficient rather than dividing a difference of two rates by one partner mean (2026-10-10);
     # nothing else moves
     assert {k: v for k, v in applied.items() if DEFAULTS[k] != v} == {
-        "report_rates": True, "include_dropout": False, "metric": "growth_rate",
-        "derivation": "integrated"}
+        "report_rates": True, "include_dropout": False, "include_spent_medium": False,
+        "metric": "growth_rate", "derivation": "integrated"}
     # and pressing it again puts every one of them back, the derivation included
     assert glv_mode(applied, on=False) == dict(DEFAULTS)
 
@@ -1076,6 +1086,7 @@ def test_every_derive_path_records_the_same_settings_and_follows_the_steady_chec
              "--absence-threshold": ("absence_threshold", "2.5"),
              "--include-low-quality": ("include_low_quality", None),
              "--correction": ("correction", "by"), "--no-dropout": ("include_dropout", None),
+             "--no-spent-medium": ("include_spent_medium", None),
              "--include-non-batch": ("include_non_batch", None),
              "--no-growth-alpha": ("no_growth_alpha", "0.01"),
              "--no-growth-factor": ("no_growth_factor", "2"),
@@ -1109,7 +1120,7 @@ def test_every_derive_path_records_the_same_settings_and_follows_the_steady_chec
     wired = {key for key, _ in flags.values()}
     unreachable = sorted(k for k in DEFAULTS if k not in wired)
     assert not unreachable, f"these page settings no command-line flag sets: {unreachable}"
-    assert len(wired) == len(DEFAULTS) == 24, (          # 24 with Technique (#292)
+    assert len(wired) == len(DEFAULTS) == 25, (          # 25 with the spent-media setting (#360)
         f"the page has {len(DEFAULTS)} settings and this test wires {len(wired)}: a new one needs a case")
 
 
@@ -1419,15 +1430,58 @@ def test_derive_with_nothing_to_search_names_every_route(capsys):
 
 def test_the_glv_mode_option_lists_every_setting_it_changes():
     """`--glv-mode`'s help named three of the four settings the mode sets: the derivation was missing, the
-    error the help page had and lost (found in review). The same four are what the page's message names."""
+    error the help page had and lost (found in review). The same settings are what the page's message
+    names. The spent-media setting joined them when the mode learned to untick it, and every one of these
+    surfaces still said four: Karoline asked on 2026-12-21 whether the help and the command line were up
+    to date, and this is what they were missing."""
     from pathlib import Path
 
     from grownet.__main__ import build_parser
     parser = build_parser()
     derive = next(a for a in parser._subparsers._actions if a.choices).choices["derive"]
     text = " ".join(next(a for a in derive._actions if "--glv-mode" in a.option_strings).help.split())
-    for setting in ("growth rates", "drop-out communities", "compare the growth rate", "integrated form"):
+    for setting in ("growth rates", "drop-out communities", "spent-media experiments",
+                    "compare the growth rate", "integrated form"):
         assert setting in text, setting
     readme = " ".join((Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8").split())
-    assert ("(growth rates on, drop-out communities off, the comparison on the growth rate, the integrated "
-            "form)") in readme
+    assert ("(growth rates on, drop-out communities off, spent-media experiments off, the comparison on "
+            "the growth rate, the integrated form)") in readme
+
+
+def test_the_single_study_path_applies_the_design_flags_and_does_not_only_record_them(tmp_path,
+                                                                                      monkeypatch):
+    """--no-dropout and --no-spent-medium reach the derivation, not just the report's settings block.
+
+    The settings test above drives the parser, and passed while this path handed `derive_interactions`
+    no `spent_medium` at all: a run made with --no-spent-medium reported "off" over 120 arcs that each
+    rest on a supernatant, and gLV mode, which sets the flag because a spent-medium arc is no
+    coefficient, derived them too (found in review, 2026-12-22).
+    """
+    from grownet import __main__ as entry
+    seen = {}
+
+    def recorder(client, study_id, **kw):
+        seen.update(kw)
+        return [], []
+
+    monkeypatch.setattr("grownet.derive.derive_interactions", recorder)
+    class Nothing:                                 # a client that answers everything with nothing
+        def __getattr__(self, _name):
+            return lambda *args, **kw: {}
+
+    monkeypatch.setattr("grownet.mgrowthdb.MGrowthDBClient", lambda **kw: Nothing())
+    monkeypatch.setattr("grownet.gui.chosen_deriver", lambda settings, client: None)
+    out = tmp_path / "n.json"
+    base = ["derive", "SMGDB00000024", "--live", "--out", str(out)]
+
+    entry.main(base)
+    assert (seen["dropout"], seen["spent_medium"]) == (True, True), seen   # the control: both on
+
+    entry.main([*base, "--no-spent-medium"])
+    assert (seen["dropout"], seen["spent_medium"]) == (True, False), seen
+
+    entry.main([*base, "--no-dropout"])
+    assert (seen["dropout"], seen["spent_medium"]) == (False, True), seen
+
+    entry.main([*base, "--glv-mode"])
+    assert (seen["dropout"], seen["spent_medium"]) == (False, False), seen

@@ -239,7 +239,8 @@ gLV example, which fills both boxes and the settings for a
 package that simulates, ready for Find interactions (the help walks that package through miaSim step by
 step); and the gLV
 mode switch, which sets what a simulation needs
-(growth rates on, drop-out communities off, the comparison on the growth rate, the integrated form) and
+(growth rates on, drop-out communities off, spent-media experiments off, the comparison on
+the growth rate, the integrated form) and
 switches back when pressed again. Every setting sits
 behind "Advanced settings", with the same defaults the command line uses.
 
@@ -256,10 +257,12 @@ stay there.
 
 ## Simulate it in R
 
-Press the **gLV mode** switch beside gLV example and the four settings a simulation needs are set in
+Press the **gLV mode** switch beside gLV example and the five settings a simulation needs are set in
 Advanced settings: **Report growth rates** on, **Include drop-out communities** off (a drop-out arc may act
-through a third species), the growth property on the growth rate, and the integrated derivation
-(`--glv-mode` on the command line sets the same four; `--report-rates --no-dropout` sets two of them and
+through a third species), **Include spent-media experiments** off (the organism whose supernatant it is was
+never in the vessel, so there is no abundance of it for a coefficient to multiply), the growth property on
+the growth rate, and the integrated derivation
+(`--glv-mode` on the command line sets the same five; `--report-rates --no-dropout` sets two of them and
 gives a different network). The result section's **gLV parameters** control then
 either downloads the zip or sends the parameters straight into a running R session. The companion package is in [`r/`](https://github.com/crossfeed-bio/crossfeed/tree/main/r), and it
 assumes no simulator: it hands over a plain matrix and a plain vector, with a helper that shapes them for
@@ -300,7 +303,8 @@ With Cytoscape running, `grownet derive SMGDB00000004 --live --to-cytoscape` pos
 into the open session through CyREST on `127.0.0.1:1234` (`--cytoscape-port` changes the port), and the
 local page has a "Send to Cytoscape" button that sends the network it already computed. The edge and node
 attributes become columns, so effect, weight, status, quality, the study ids and the experiments are there
-for filtering; the evidence (biculture or dropout) is Cytoscape's `interaction` column, and nodes carry a
+for filtering; the evidence, joined by "; " where an arc rests on several kinds, is Cytoscape's
+`interaction` column, and nodes carry a
 `genus` column.
 
 Every arc carries `p_value`, `q_value` and `significance` as columns, empty where there was no test: an
@@ -320,7 +324,7 @@ When Cytoscape is not running, the command says so and names the port instead of
 ## The output format
 
 `derive` emits one JSON document: the neutral interaction network. Its `schema` field names the format,
-`grownet.interaction_network/v5`, after `/v4` in 0.5.0 and `/v3` in 0.3.0 and 0.4.0. It moved to `/v1` in 0.2.0 because `significance` changed
+`grownet.interaction_network/v7`, after `/v5` in 0.6.0, `/v4` in 0.5.0 and `/v3` in 0.3.0 and 0.4.0. It moved to `/v1` in 0.2.0 because `significance` changed
 meaning, from the corrected p-value to -log10 of it, and a reader that branches on the id would otherwise
 misread those numbers; it moved to `/v2` and then `/v3` because optional edge fields were added and an
 installed 0.2.0 builds its edges from every field a document carries, so it has to read the daily network
@@ -330,7 +334,15 @@ for five optional fields a reader could not otherwise get: on an arc, the unit o
 `metric_without`, the interval the metric was computed over and its unit, and a drop-out arc's difference
 from the other removals of its target; on a node, why its `taxon_id` is not its identity. It moved to `/v5`
 for one arc field, `technique`, how the target was measured, and one node field, `merged_nodes`, the
-strains a genus node stands for with Merge to genus. Files from 0.1.x
+strains a genus node stands for with Merge to genus. It moved to `/v6` for one arc field,
+`collection_time`, when the supernatant a spent-medium arc rests on was taken off the organism that made
+it, or `unrecorded` where the study says nothing: how long that organism grew first changes what it
+leaves behind, so two arcs from supernatants collected at different times are not the same measurement.
+It moved to `/v7` because `evidence` holds a LIST of every kind of comparison an arc rests on, where it
+held one value: merging crosses evidence, so a merged arc could rest on a co-culture comparison and on a
+supernatant at once and had to name one of them, leaving the rest unsaid. Every arc carries a list now,
+one kind long where it rests on one, so no reader branches on the type.
+Files from 0.1.x
 (`/v0`) and 0.2.x (`/v1`) are still valid, and `grownet validate` names the version it read. It is the contract downstream tools
 read, and it is pinned by a JSON Schema at
 [`schema/interaction_network.schema.json`](https://github.com/crossfeed-bio/crossfeed/blob/main/schema/interaction_network.schema.json). Its `meta` records
@@ -345,7 +357,7 @@ studies and each study's own median, and `without_a_rate`, the organisms that ha
 
 ```json
 {
-  "schema": "grownet.interaction_network/v5",
+  "schema": "grownet.interaction_network/v7",
   "meta": {"tool": "grownet", "tool_version": "0.1.0", "derived_on": "2026-09-27",
            "derived_at": "2026-09-27T14:15:53+02:00", "source_db": "mGrowthDB (live)",
            "settings": {"metric": "auc", "...": "..."}, "data": {"...": "..."}},
@@ -378,7 +390,7 @@ studies and each study's own median, and `without_a_rate`, the organisms that ha
       "metric": "auc",
       "quality": [],
       "notes": ["monoculture replicate BH_14 left out: implausible spike, ..."],
-      "evidence": "biculture",
+      "evidence": ["biculture"],
       "community": ["ncbi:411483", "ncbi:476272"],
       "cautions": ["two_replicates", "conditions_unverified"],
       "experiments": ["EMGDB000000031", "EMGDB000000027"],
@@ -428,10 +440,12 @@ source than with it (2026-11-14). For an
 obligate or abolished edge, the count on the side without growth is its replicates without growth. A
 comparison whose set was emptied by exclusions (every replicate spiked, for example) says nothing about
 growth; it is skipped with a reason rather than read as obligate. `evidence`
-says what the edge was derived from: `biculture` (a species alone against
-the same species with one partner, a direct interaction) or `dropout` (a full community against the
+is the list of what the edge was derived from, each kind named once: `biculture` (a species alone against
+the same species with one partner, a direct interaction), `dropout` (a full community against the
 community without the source species, so the effect is not necessarily direct; strictly a hyper-arc,
-kept as an arc), or `null` when unknown; `community` lists the node ids of the community it came from.
+kept as an arc), `steady_state` and `spent_medium`. An arc from a single comparison carries one kind and a
+merged arc carries each of its own; the list is empty when nothing is recorded. `community` lists the node
+ids of the community it came from.
 `experiments` lists the ids of the mGrowthDB experiments whose replicates the edge compares, so edges that
 share replicates (every drop-out arc of one design shares the full community) can be recognized.
 These fields are optional, so documents without them stay valid.
@@ -567,7 +581,13 @@ paired t-test finds the rises above zero (alpha 0.05, `--no-growth-alpha`) or wh
 log2(1.5), a rise of 1.5 times as a geometric mean. The factor defines growth: 1.5 is a medium default,
 and `--no-growth-factor 2` (one doubling) is more stringent. A set that did not grow yields
 `obligate`, `abolished` or `no_growth` rather than a log ratio between two near-zero quantities. With one
-replicate the test cannot run, so the set counts as grown when its maximum exceeds its start. The obligate
+replicate the test cannot run, so the set counts as grown when its maximum exceeds its start. A set that
+is zero from its first time point has no rise to test at all, since a log2 ratio needs a positive first
+point, and counts as grown with no test. Where that set leaves a comparison censored the arc carries the
+`zero_at_start` caution, which says the set that did not grow could not be tested, so the arc carries no
+bound either: the 11 arcs that carry the caution and the 23 that carry a bound are disjoint sets. On a
+quantified arc there is no such marker, so a reader who needs to know asks the curves. Every arc of the
+one spent-media study rests on curves of that shape, which the derivation block on the network records. The obligate
 and abolished counts depend on these two numbers, so `meta.no_growth` records them in every network.
 
 **How presence and absence are decided.** Every tested comparison is exported as an edge, and its
@@ -613,7 +633,8 @@ style marks them (for example dashed), since one replicate is often all a study 
 replicates on a side. Where the comparison has a spread, that is an `sd` resting on two values; on a
 censored arc (`obligate` or `abolished`) there is no `sd`, `se` or `effect_over_sd` at all, and the count
 on the censored side is the number of replicates that did **not** grow, so the caution says only how few
-replicates that side had. 9 of the 15 censored arcs of the live corpus carry it. And `conditions_unverified` an edge from co-cultures of
+replicates that side had. 11 of the 76 censored arcs of the live corpus carry it (9 of the 66 before spent-medium runs were
+read). And `conditions_unverified` an edge from co-cultures of
 a pair that differ only in their description (a supplement, say) when nothing recorded says which
 monocultures match. With `--metric max`, `stationary_phase_differs` marks an edge where one set reached
 stationary phase within the compared window and the other did not, so the maximum of one may still be
@@ -623,7 +644,8 @@ rise, and it does not rise again by more than that later in its measured curve, 
 growth phases (a diauxic shift) followed by a measured second rise does not count; a set follows the
 majority of its replicates (register item 27). `zero_at_start` marks an obligate or abolished edge whose
 set without growth is zero from its first time point, so no growth cannot be told from no inoculum or
-counts below detection. Such an edge keeps its `status` and is exported. With `--max-adjusted-p`, an arc
+counts below detection. 11 of the 76 censored arcs of the live corpus carry it, and only 1 of the 66
+before spent-medium runs were read, since every curve of the one spent-media study starts at exactly 0. Such an edge keeps its `status` and is exported. With `--max-adjusted-p`, an arc
 with no p-value carries `untested`: the filter kept it without judging it.
 `notes` inform without disqualifying, for example a replicate left out for an implausible spike. Every
 comparison with at least two replicates per side is also tested, with the test its derivation runs and

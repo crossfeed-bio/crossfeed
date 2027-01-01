@@ -40,7 +40,8 @@ def test_the_pairs_the_grid_leaves_at_zero_for_disagreeing_are_named():
     net = _net([_arc("a", "b", 1.5), _arc("a", "b", -1.2, study_id="S2")])
     assert "0" in matrix.matrix_csv(net).splitlines()[1]
     about = matrix.matrix_about(net)
-    assert "DISAGREE IN SIGN" in about and "A on B (within one design: every arc unknown)" in about
+    assert "CONFLICTS: left at 0 because the arcs of the pair disagree in sign" in about
+    assert "A on B (within one design: every arc unknown)" in about
 
 
 def test_a_conflict_across_designs_is_told_apart_from_one_within_a_design():
@@ -105,3 +106,64 @@ def test_an_incomplete_run_says_so_beside_the_grid_and_in_graphml():
 def test_the_sidecar_gives_the_r_line_that_keeps_the_names():
     about = matrix.matrix_about(_net([_arc("a", "b", 1.5)]))
     assert "read.csv(file, row.names = 1, check.names = FALSE)" in about
+
+
+def test_the_report_does_not_call_a_technique_narrowed_run_all_of_mgrowthdb():
+    """The Technique setting narrows a run as surely as the second box does: `--technique plates` keeps
+    curves measured by plates and drops every replicate with none, taking the live All network from 42
+    organisms and 356 arcs to 4 and 15, and the report's query line still read "all of mGrowthDB (every
+    study, with every partner)" (found in review, 2026-12-22)."""
+    from grownet.model import InteractionNetwork
+    from grownet.report import report_text
+    net = InteractionNetwork(meta={"settings": {"technique": "plates"}, "data": {}})
+    result = {"network": net, "all": True, "studies": ["S1"], "resolved": [], "unresolved": [],
+              "skipped": [], "errors": [], "settings": {"technique": "plates"}}
+    said = report_text(result)
+    assert "query: All, narrowed: every study measured by plates, the Technique setting" in said
+    assert "all of mGrowthDB" not in said
+    # and with no technique the line is the plain one, since nothing narrowed the run
+    plain = dict(result, settings={}, network=InteractionNetwork(meta={"settings": {}, "data": {}}))
+    assert "query: all of mGrowthDB (every study, with every partner)" in report_text(plain)
+
+
+def test_the_0_and_na_sentences_name_where_each_list_is():
+    """Both pointers were "(listed below)", which is every list in the file, and the sections they mean
+    sit under their own headings (found in review, 2026-12-21; reverting either left the suite green,
+    found 2026-12-22)."""
+    from grownet.matrix import matrix_about
+    from grownet.mgrowthdb import records_to_network
+    net = records_to_network([
+        {"source": "a", "target": "b", "source_name": "A", "target_name": "B", "effect": "facilitation",
+         "strength": 1.0, "status": "present", "outcome": "quantified", "metric": "auc",
+         "evidence": ["biculture"], "study_id": "S1"}])
+    flat = " ".join(matrix_about(net).split())
+    assert "the pair's arcs disagree in sign (listed under CONFLICTS below where this file has any)" in flat
+    assert "listed under NA CELLS below, with the bound the network's arcs carry" in flat
+    assert "(listed below)" not in flat and "listed below with the bound" not in flat
+
+
+def test_every_section_the_sidecar_points_at_is_a_section_it_writes():
+    """The 0-cell sentence points a reader at CONFLICTS, NA CELLS and SUPERNATANT PAIRS, and the
+    conflicts heading was written as "LEFT AT 0 BECAUSE THE ARCS OF THE PAIR DISAGREE IN SIGN", so the
+    pointer named a section the file does not have while the other two resolved (found in review,
+    2026-12-22). This checks the pointers against the headings, so a rename of either is caught."""
+    from grownet.matrix import matrix_about
+    from grownet.mgrowthdb import records_to_network
+
+    def arc(source, target, strength, evidence=("biculture",), outcome="quantified", metric="auc"):
+        return {"source": source, "target": target, "source_name": source.upper(),
+                "target_name": target.upper(), "effect": "facilitation" if strength else "inhibition",
+                "strength": strength, "status": "present", "outcome": outcome, "metric": metric,
+                "evidence": list(evidence), "study_id": "S1"}
+
+    # a sign conflict, an NA cell and a pair whose only arc rests on a supernatant: all three sections
+    net = records_to_network([
+        arc("a", "b", 1.0), arc("a", "b", -1.0),                      # the pair disagrees in sign
+        arc("c", "b", None, outcome="abolished"),                     # no ratio exists
+        arc("d", "e", -2.0, evidence=("spent_medium",))])             # no cell in this matrix
+    about = matrix_about(net)
+    headings = [line.split(":")[0].split(" (")[0] for line in about.splitlines()
+                if line[:1].isupper() and line.strip() == line and line.isupper() is False]
+    for pointer in ("CONFLICTS", "NA CELLS", "SUPERNATANT PAIRS"):
+        assert f"listed under {pointer}" in " ".join(about.split()), pointer
+        assert any(line.startswith(pointer) for line in about.splitlines()), (pointer, headings)

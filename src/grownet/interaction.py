@@ -15,7 +15,7 @@ independent replicates, so these are exact for the difference of the two means, 
 values are returned for follow-up tests (for example a Welch t-test). The strength is the log2 ratio of
 geometric means: 1 means the property doubled with the source present, -1 means it halved.
 
-Two designs share this comparison:
+Three designs share this comparison:
 
   * mono versus bi-culture (`interaction_strength`): the target alone against the target with one partner.
     The arc is a direct interaction (evidence "biculture").
@@ -23,6 +23,11 @@ Two designs share this comparison:
     without the source. The source can act on the target through a third species, so the arc is not
     necessarily direct (evidence "dropout"); strictly it is a hyper-arc, kept as an arc with the community
     recorded. A two-member community is the bi-culture design.
+  * spent medium (`spent_medium_strength`): the target grown in the cell-free supernatant of the source
+    against the target grown in the plain medium on the same carbon source. The source is not in the
+    vessel, so nothing it does during the comparison reaches the target: the arc is the effect of what it
+    left behind (evidence "spent_medium"). Karoline, 2026-12-20: "the idea is to report on the effect of
+    media coming from one organism on another organism grown in it".
 
 A set that did not grow is decided by the no-growth rule before any ratio: `grew` tests each replicate's
 maximum against its abundance at the first time point (Karoline, register item 5). Zero growth is a
@@ -41,7 +46,8 @@ the outcome is "no_growth". A comparison with a log2 value is "quantified". Indi
 or negative property within a set that also has positive replicates are left out and reported.
 
 Comparisons that share replicates are not independent: the two values of a bi-culture pair share the
-co-culture replicates, and drop-out arcs to the same target share the full community replicates.
+co-culture replicates, drop-out arcs to the same target share the full community replicates, and every
+spent-medium arc into one recipient on one carbon source shares that recipient's control set.
 
 Metadata matching of the replicates (condition, medium, and so on) is assumed to have happened upstream.
 """
@@ -67,6 +73,7 @@ from .stats import paired
 LOG = "log2"
 BICULTURE = "biculture"
 DROPOUT = "dropout"
+SPENT_MEDIUM = "spent_medium"
 QUANTIFIED, OBLIGATE, ABOLISHED, NO_GROWTH = "quantified", "obligate", "abolished", "no_growth"
 # a set left empty by exclusions (for example every replicate spiked): not a growth result, never exported
 UNUSABLE = "unusable"
@@ -292,8 +299,27 @@ def _grown_values(reps, species, role, prop, method, skipped, spike_factor, flag
     verdict = grew(used, species, end, alpha, factor)
     if not verdict["grew"]:
         skipped.append((f"{species}: {role}", verdict["reason"] or "no growth"))
+        # a replicate left out for a spike is reported here too: this path returns before `_log_values`,
+        # which is the only place that reports one, so a set the rule judged on two replicates said
+        # nothing at all about the third and produced no `flagged` entry, against that function's own
+        # promise that such a replicate is reported and never dropped in silence (found in review,
+        # 2026-12-22; no live set has this shape today)
+        for i, rep in enumerate(reps):
+            found = spike(rep.curve(species), spike_factor)
+            if found:
+                skipped.append((f"{species}: {role} replicate {rep.name or i}",
+                                _spike_reason(rep, species, found, spike_factor)))
+                if flagged is not None:
+                    flagged.append({"species": species, "role": role, "replicate": rep.name or str(i),
+                                    "ratio": found["ratio"], "times": found["times"]})
         if no_growth is not None:
-            no_growth.extend(f"{species}: {role} replicate {r.name or i}" for i, r in enumerate(reps))
+            # ... and only the replicates the rule actually judged are counted as replicates without
+            # growth: a spiked one is missing data, not a growth result, which is the distinction
+            # `_compare` makes two lines above for UNUSABLE, and counting it here had an arc report 3
+            # replicates on a side the rule judged on 2 (found in review, 2026-12-22)
+            judged = {id(r) for r in used}
+            no_growth.extend(f"{species}: {role} replicate {r.name or i}"
+                             for i, r in enumerate(reps) if id(r) in judged)
         return []
     return _log_values(reps, species, role, prop, method, skipped, spike_factor, flagged, no_growth)
 
@@ -406,7 +432,7 @@ def interaction_strength(mono_a, mono_b, co, species_a: str, species_b: str, met
         if c["outcome"] in (OBLIGATE, ABOLISHED):
             # the side that did not grow, and what the rule that said so bounds its metric by (#129)
             which = monos if c["outcome"] == OBLIGATE else co
-            bound = no_growth_bound(which, species, end, method, no_growth_factor)
+            bound = no_growth_bound(_unspiked(which, species, spike_factor), species, end, method, no_growth_factor)
             bound["side"] = "without" if c["outcome"] == OBLIGATE else "with"
             bound["rule"] = (f"{bound['rule']}"
                              + (f" ({species} {bound['side']} the partner)" if bound["value"] else ""))
@@ -418,6 +444,71 @@ def interaction_strength(mono_a, mono_b, co, species_a: str, species_b: str, met
                        "n_co": c["n_with"], "n_mono": c["n_without"],
                        "co_log2": c["with_log2"], "mono_log2": c["without_log2"]}
     return result
+
+
+def spent_medium_strength(in_spent, in_plain, species: str, method: str = "auc",
+                          spike_factor: float = SPIKE_FACTOR, no_growth_alpha: float = None,
+                          no_growth_factor: float = None) -> dict:
+    """One organism's growth in a donor's cell-free supernatant against its growth in the plain medium.
+
+    in_spent: Replicates of the recipient grown in the spent medium. in_plain: Replicates of the same
+    organism's monoculture in the standard medium on the same carbon source, which is the control Karoline
+    chose on 2026-12-20 ("the control is organism grown in standard medium"). Both sets hold a curve for
+    `species` and nothing else: the donor is not in the vessel, which is what makes this a third design
+    rather than a co-culture with a missing curve.
+
+    The same comparison as the other two designs, on one species: the log2 property of each replicate over
+    the window both sets share, the difference of the means, and the outcomes where one side did not grow.
+    So a positive mean means the recipient did better in what the donor left behind.
+
+    `method` is "auc" or "max" alone (Karoline, 2026-12-20): the curves may be a culture-level proxy, from
+    which no growth rate is taken. The caller enforces that; this function compares what it is given.
+
+    Returns {"method", "log", "window", "outcome", "mean", "sd", "se", "n_with", "n_without", "with_log2",
+    "without_log2", "stationary", "zero_start", "bound", "skipped", "flagged"}, as `interaction_strength`
+    does for one species.
+    """
+    _check_method(method)
+    problems = check_sets([("spent medium", in_spent, [species]), ("plain medium", in_plain, [species])],
+                          strict=False)
+    result = {"method": method, "log": LOG, "skipped": [], "flagged": []}
+    reason = problems.get(species)
+    window = None
+    if not reason:
+        try:
+            window = shared_window(rep.curve(species) for rep in [*in_spent, *in_plain])
+        except ValueError as e:
+            reason = f"{species}: {e}"
+    if reason:
+        return {**result, "window": None, "outcome": UNUSABLE, "reason": reason}
+    end = window[1]
+    prop = _property(end, method)
+    zero_spent, zero_plain = [], []
+    spent_log2 = _grown_values(in_spent, species, "spent medium", prop, method, result["skipped"],
+                               spike_factor, result["flagged"], zero_spent, end, no_growth_alpha,
+                               no_growth_factor)
+    plain_log2 = _grown_values(in_plain, species, "plain medium", prop, method, result["skipped"],
+                               spike_factor, result["flagged"], zero_plain, end, no_growth_alpha,
+                               no_growth_factor)
+    c = _compare(spent_log2, plain_log2, len(zero_spent), len(zero_plain))
+    spent_used = _unspiked(in_spent, species, spike_factor)
+    plain_used = _unspiked(in_plain, species, spike_factor)
+    bound = None
+    if c["outcome"] in (OBLIGATE, ABOLISHED):
+        which = in_plain if c["outcome"] == OBLIGATE else in_spent
+        bound = no_growth_bound(_unspiked(which, species, spike_factor), species, end, method, no_growth_factor)
+        bound["side"] = "without" if c["outcome"] == OBLIGATE else "with"
+        bound["rule"] = (f"{bound['rule']}"
+                         + (f" ({species} in the {'plain' if c['outcome'] == OBLIGATE else 'spent'} medium)"
+                            if bound["value"] else ""))
+    return {**result, "species": species, "window": window, "bound": bound,
+            "stationary": {"with": stationary_verdict(spent_used, species, end),
+                           "without": stationary_verdict(plain_used, species, end)},
+            "zero_start": {"with": starts_at_zero(spent_used, species),
+                           "without": starts_at_zero(plain_used, species)},
+            "outcome": c["outcome"], "mean": c["mean"], "sd": c["sd"], "se": c["se"],
+            "n_with": c["n_with"], "n_without": c["n_without"],
+            "with_log2": c["with_log2"], "without_log2": c["without_log2"]}
 
 
 def dropout_interaction_strengths(full, dropouts: dict, method: str = "auc",
@@ -516,7 +607,8 @@ def dropout_interaction_strengths(full, dropouts: dict, method: str = "auc",
             bound = None
             if c["outcome"] in (OBLIGATE, ABOLISHED):
                 which = reps_t if c["outcome"] == OBLIGATE else full_t
-                bound = no_growth_bound(which, target, window[1], method, no_growth_factor)
+                bound = no_growth_bound(_unspiked(which, target, spike_factor), target, window[1],
+                                        method, no_growth_factor)
                 bound["side"] = "without" if c["outcome"] == OBLIGATE else "with"
                 where = without_role if c["outcome"] == OBLIGATE else "full community"
                 if bound["value"]:

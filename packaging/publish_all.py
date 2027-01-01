@@ -16,6 +16,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from grownet import model
 from grownet.gui import DEFAULTS, run_query
 from grownet.mgrowthdb import MGrowthDBClient
 from grownet.published import FILE, MAX_AGE, RELEASE_TAG, TIMEOUT, URL, _identity, to_payload
@@ -66,7 +67,36 @@ LEGACY_META = {"grownet.interaction_network/v3": {
     "tool", "tool_version", "project", "settings_not_used", "derived_on", "derived_at", "source_db",
     "provisional", "absence", "statistics", "query", "species", "studies", "errors", "complete", "study_id",
     "settings", "build", "slice", "selection", "no_growth", "filters", "hidden", "merge", "genus", "data",
+    "growth_rates"},
+    # /v6 (#359) adds one edge field, the collection time, and no meta key: the same set again
+    "grownet.interaction_network/v6": {
+    "tool", "tool_version", "project", "settings_not_used", "derived_on", "derived_at", "source_db",
+    "provisional", "absence", "statistics", "query", "species", "studies", "errors", "complete", "study_id",
+    "settings", "build", "slice", "selection", "no_growth", "filters", "hidden", "merge", "genus", "data",
+    "growth_rates"},
+    # /v7 (#367) changes what one edge field holds and adds no meta key: the same set again, this
+    # version's, for when the format moves on past it
+    "grownet.interaction_network/v7": {
+    "tool", "tool_version", "project", "settings_not_used", "derived_on", "derived_at", "source_db",
+    "provisional", "absence", "statistics", "query", "species", "studies", "errors", "complete", "study_id",
+    "settings", "build", "slice", "selection", "no_growth", "filters", "hidden", "merge", "genus", "data",
     "growth_rates"}}
+
+# The `evidence` values each format's READERS accept, from their own `model.EVIDENCE`. A reader validates
+# this field against its own list and reports a value outside it as a PROBLEM, not a note, so one
+# spent-medium arc in the file an installed copy fetches makes that whole file invalid to it and sends it
+# to derive All live, which is the load the daily file exists to prevent. Removing a field cannot help: the
+# value is in a field every one of these formats declares. So the arcs an older format cannot name are left
+# out of its file, and `legacy_payload` says how many below (#359).
+LEGACY_EVIDENCE = {"grownet.interaction_network/v3": ("biculture", "dropout"),
+                   "grownet.interaction_network/v4": ("biculture", "dropout"),
+                   # 0.6.0 reads /v5 and added steady_state in the same release (#305)
+                   "grownet.interaction_network/v5": ("biculture", "dropout", "steady_state"),
+                   "grownet.interaction_network/v6": ("biculture", "dropout", "steady_state",
+                                                      "spent_medium"),
+                   # this version's, for when the format moves on past /v7
+                   "grownet.interaction_network/v7": ("biculture", "dropout", "steady_state",
+                                                      "spent_medium")}
 
 
 # What each older format's readers accept before they serve the file: the result format (`published.FORMAT`
@@ -77,7 +107,80 @@ LEGACY_META = {"grownet.interaction_network/v3": {
 # /v4 and asks for the same; the /v5 entry is this version's, for when the format moves on.
 READERS = {"grownet.interaction_network/v3": {"format": "grownet.all_result/v1", "derivation": "replicate"},
            "grownet.interaction_network/v4": {"format": "grownet.all_result/v1", "derivation": "replicate"},
-           "grownet.interaction_network/v5": {"format": "grownet.all_result/v1", "derivation": "replicate"}}
+           "grownet.interaction_network/v5": {"format": "grownet.all_result/v1", "derivation": "replicate"},
+           "grownet.interaction_network/v6": {"format": "grownet.all_result/v1", "derivation": "replicate"},
+           # the /v7 entry is this version's, for when the format moves on again
+           "grownet.interaction_network/v7": {"format": "grownet.all_result/v1", "derivation": "replicate"}}
+
+
+def _drop_dangling(network: dict) -> None:
+    """Drop what the left-out arcs leave behind: a node no arc reaches, a study no arc cites.
+
+    A reader of an older format is served a network, not a record of this one. Leaving the rest in place
+    gave the /v3, /v4 and /v5 files of 2026-12-21 a study declared with zero citing arcs and seven nodes
+    with no edge, because every arc of SMGDB00000024 rests on a kind of evidence those readers do not
+    know: in Cytoscape that is seven floating nodes, and in the file's own counts a study that contributed
+    nothing a reader can see. The current format's file holds no such node and no such study, so this
+    keeps the older ones in the shape their readers already expect (found in review, 2026-12-21).
+
+    A node named by a surviving arc's `community` stays even with no edge of its own: that field holds
+    node ids, and a reader that resolves them would otherwise find them gone. This runs after the fields
+    that format does not declare are stripped, so a field it has no column for cannot keep a node alive:
+    by then nothing in the file names it.
+    """
+    reached, cited = set(), set()
+    for e in network.get("edges", []):
+        reached |= {e.get("source"), e.get("target")}
+        reached |= set(e.get("community") or ())
+        # `study_ids` is the field every format from /v3 declares; a record's own `study_id` is gone by
+        # here, stripped with every other field the format has no column for
+        cited |= set(e.get("study_ids") or ())
+    network["nodes"] = [n for n in network.get("nodes", []) if n.get("id") in reached]
+    network["studies"] = [s for s in network.get("studies", []) if s.get("id") in cited]
+
+
+def _nameable(edge: dict, known) -> bool:
+    """Whether a format whose readers know `known` evidence values can name this arc.
+
+    EVERY kind the arc rests on has to be one they know, not just the one `legacy_evidence` would write
+    down: an arc both compared in co-culture and measured in a supernatant collapses to "biculture" for
+    them, and serving it that way would tell a reader of the older file that it rests on a co-culture
+    alone (#367).
+    """
+    values = model.as_evidence(edge.get("evidence"))
+    # A kind they do not know, not a kind they would lose: an arc resting on several kinds they DO know
+    # is written as the one value the pre-/v7 merge rule wrote, which is what a reader of that id saw
+    # before the field became a list, and that is the compatibility this whole module is for. A review of
+    # 2026-12-21 proposed leaving every multi-kind arc out instead; it would take arcs those readers have
+    # always been served out of their files, so it is question 5 of the open decisions and not a change
+    # made here.
+    return all(v in known for v in values)
+
+
+def legacy_evidence(values) -> str | None:
+    """The one value a format before /v7 holds, from the list /v7 holds: the rule those files were written
+    by, which is `dropout` where the arc rests on a drop-out comparison and otherwise the first kind.
+
+    Its merge rule, read back: a merged arc took DROPOUT if any arc merged into it was a drop-out arc,
+    else the first arc's value. So an older file says exactly what it said before /v7 (#367).
+    """
+    values = model.as_evidence(values)
+    if not values:
+        return None
+    return "dropout" if "dropout" in values else values[0]
+
+
+def left_out_for(edges, legacy_schema: str) -> list:
+    """The arcs of `edges` that `legacy_schema` cannot name, so its file holds fewer than the current one.
+
+    The publish prints the count, and the live check subtracts it before comparing the arc counts: both
+    read this one rule, so a format that stops leaving arcs out, or starts, cannot pass one and fail the
+    other (#359).
+    """
+    known = LEGACY_EVIDENCE.get(legacy_schema)
+    if known is None:
+        return []
+    return [e for e in edges if not _nameable(e if isinstance(e, dict) else {"evidence": e.evidence}, known)]
 
 
 def legacy_payload(payload: dict, legacy_schema: str = LEGACY["schema"]) -> dict:
@@ -86,6 +189,12 @@ def legacy_payload(payload: dict, legacy_schema: str = LEGACY["schema"]) -> dict
 
     Only a format that was ADDED to can be written down this way; a changed meaning cannot be removed by
     dropping a field, so the manifest's entry for the legacy id is the whole contract.
+
+    An arc whose `evidence` that format's readers do not know is LEFT OUT, not stripped: the value sits in
+    a field they all declare and they refuse the whole file over it, so there is nothing to remove but the
+    arc (#359). How many is not recorded in the file: a meta key those readers do not declare is exactly
+    what they note as suspect (#274), and `LEGACY_META` would strip it anyway. `left_out_for` is where the
+    publish and the live check read the same number instead.
     """
     declared = json.loads((ROOT / "schema" / "format_fields.json").read_text(encoding="utf-8"))
     fields = declared["formats"][legacy_schema]
@@ -108,6 +217,8 @@ def legacy_payload(payload: dict, legacy_schema: str = LEGACY["schema"]) -> dict
                              "All live")
     out = json.loads(json.dumps(payload))
 
+    known = LEGACY_EVIDENCE.get(legacy_schema)
+
     def strip(network):
         if not isinstance(network, dict):
             return
@@ -115,6 +226,23 @@ def legacy_payload(payload: dict, legacy_schema: str = LEGACY["schema"]) -> dict
         for key, kind in (("nodes", "node"), ("edges", "edge"), ("studies", "study")):
             network[key] = [{k: v for k, v in item.items() if k in set(fields[kind])}
                             for item in network.get(key, [])]
+        if known is not None:
+            network["edges"] = [e for e in network["edges"] if _nameable(e, known)]
+            _drop_dangling(network)
+        # and the field itself goes back to the one value those readers' schema declares: a list where
+        # they expect a string is refused by every one of them, whatever its values (#367). Only for the
+        # ids that declare one value: this ran for every id in `older_formats()`, which is every id
+        # before the current one, so the next move of the format would have written `all_result.v7.json`
+        # with a bare string and every /v7 copy, which declares a list, would have refused it and derived
+        # All live, the load this file exists to prevent (found in review, 2026-12-21).
+        if model.holds_one_evidence(legacy_schema):
+            for e in network["edges"]:
+                if "evidence" in e:
+                    e["evidence"] = legacy_evidence(e.get("evidence"))
+        else:
+            for e in network["edges"]:
+                if e.get("evidence") is not None:
+                    e["evidence"] = list(model.as_evidence(e["evidence"]))
     strip(out.get("network"))
     strip(out.get("absent"))
     # and the meta keys that format does not declare, which an installed copy's `validate` would otherwise
@@ -336,15 +464,25 @@ def main(out: str, notes: str | None = None, previous=previous_arcs) -> int:
     folder.mkdir(parents=True, exist_ok=True)
     payload = to_payload(result)
     (folder / FILE).write_text(json.dumps(payload) + "\n", encoding="utf-8")
+    older = []
     for schema in older_formats():
         (folder / file_for(schema)).write_text(json.dumps(legacy_payload(payload, schema)) + "\n",
                                                encoding="utf-8")
+        # said out loud per format: a copy reading an older one is served fewer arcs than the current
+        # file holds, and the run log is where that is seen on the day it starts happening (#359)
+        dropped = left_out_for(payload["network"]["edges"], schema)
+        if dropped:
+            kinds = ", ".join(sorted({v for e in dropped for v in model.as_evidence(e["evidence"])}))
+            older.append(f"{file_for(schema)}: {len(dropped)} arc(s) left out, evidence {kinds}, "
+                         f"which readers of {schema} do not know")
     (folder / NETWORK).write_text(net.to_json() + "\n", encoding="utf-8")
     (folder / REPORT).write_text(report_text(result), encoding="utf-8")
     if notes:
         Path(notes).write_text(release_notes(result), encoding="utf-8")
     print(f"All: {len(result['studies'])} studies, {len(net.nodes)} nodes, {len(net.edges)} arcs, "
           f"derived at {net.meta['derived_at']}")
+    if older:
+        print(*older, sep="\n")
     return 0
 
 
