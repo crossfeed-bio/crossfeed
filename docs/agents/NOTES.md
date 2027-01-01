@@ -1079,9 +1079,10 @@ condition is still reached: on three of those curves the damped system still goe
 what lets the loop recover instead of running out of attempts. Why no real fit moves today was not chased.
 
 Test it on a synthetic curve that IS the model with no lag (`test_baranyi_recovers_the_rate_of_a_curve_with_no_lag`):
-the exact answer is known, and real curves cannot enter the repository. Open, for a human (#298): foodnet's
-decision 35 (no rate when the best fit lies past the guard, a `guard_limited` flag at 90% of it, r2 and
-rss reported) is not adopted here. After this fix, the two study 2 curves whose best fit lies past the
+the exact answer is known, and real curves cannot enter the repository. Open, for a human, and now in
+"Open decisions" in [docs/METHOD_NOTES.md](../METHOD_NOTES.md) rather than only on a closed issue:
+foodnet's decision 35 (no rate when the best fit lies past the guard, a `guard_limited` flag at 90% of it,
+r2 and rss reported) is not adopted here. After this fix, the two study 2 curves whose best fit lies past the
 guard are refused, and the refusal names the guard (it gave the true but misleading "R2 0.61" of the best
 fit inside the guard until Craig's agent's review).
 
