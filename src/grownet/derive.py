@@ -79,6 +79,21 @@ REPLICATE_METHOD = ("crossfeed replicate v1: mean log2({metric} in co-culture) m
 # such arc carried the sentence above, which says the number is a co-culture against a monoculture, into
 # the JSON, GraphML, the Cytoscape import and the matrix README, while every other surface of the tool
 # said the source was never in the vessel (found in review, 2026-12-21).
+# Why a run in another organism's spent medium is no monoculture of the organism in the vessel. TWO
+# readings collect monocultures, `monoculture_rates` below and `integrated.IntegratedDeriver.derive`, and
+# for a release only the first refused such a run: the second took it in and reported nothing at all, so a
+# run vanished without a word (#365, authorized by Karoline on 2027-01-01). One constant and one label, so
+# the two cannot say different things or drift apart, which is how the name abbreviations of the medium
+# rule are kept in step as well.
+SPENT_NOT_MONOCULTURE = ("grown in another organism's spent medium, so not a monoculture of its own: "
+                         "no growth rate and no carrying capacity from it")
+
+
+def spent_run_label(member: str, exp: dict) -> str:
+    """How both readings name such a run: the organism, then the experiment as a reader can look it up."""
+    return f"{member} [{exp.get('name', '') or _exp_id(exp)}]"
+
+
 SPENT_METHOD = ("crossfeed replicate v1 (spent medium): mean log2({metric} in the source's cell-free "
                 "supernatant) minus mean log2({metric} in the plain medium on the same carbon source) "
                 "over replicate sets, with the source absent from the vessel; absent when |mean| < k * sd; "
@@ -754,9 +769,7 @@ def monoculture_rates(client, exps, wanted=None, rate_method: str = None, window
             # organism's own, and r_i and the capacity are read as the organism's (#358). Measured when
             # this went in: the one such study, SMGDB00000024, gives no rate at all, since its curves are
             # culture-level optical density, so nothing published moves
-            skipped.append((f"{members[0]} [{exp.get('name', '') or _exp_id(exp)}]",
-                            "grown in another organism's spent medium, so not a monoculture of its own: "
-                            "no growth rate and no carrying capacity from it"))
+            skipped.append((spent_run_label(members[0], exp), SPENT_NOT_MONOCULTURE))
             continue
         name = members[0]
         node = _identity(identities, name)

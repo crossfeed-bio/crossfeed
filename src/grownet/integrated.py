@@ -1218,11 +1218,13 @@ class IntegratedDeriver:
         self.include_non_batch = include_non_batch
 
     def derive(self, study: dict, exps: list):
+        from . import spent
         from .adapter import replicates_for_experiment
         from .derive import (
             BATCH,
             CONDITIONS_UNVERIFIED,
             SINGLE_REPLICATE,
+            SPENT_NOT_MONOCULTURE,
             TWO_REPLICATES,
             WINDOW_PARTIAL,
             _choose_monocultures,
@@ -1234,6 +1236,7 @@ class IntegratedDeriver:
             media_identity,
             run_group,
             select_experiments,
+            spent_run_label,
             strain_identities,
             techniques_of,
             why_no_monoculture,
@@ -1271,6 +1274,14 @@ class IntegratedDeriver:
                 continue
             members = _members(exp)
             if not members:
+                continue
+            if len(members) == 1 and spent.donor_phrase(exp):
+                # ONE strain in the vessel is not always a monoculture. A recipient grown in a donor's
+                # cell-free supernatant has the donor absent, so its rate and its plateau are the spent
+                # medium's and not the organism's, and the branch below would hand them to stage 1 as
+                # r_i and A_ii. `derive.monoculture_rates` has refused such a run since #358 and this
+                # form did not, which is #365. Before the replicates are read, so it costs no request.
+                skipped.append((spent_run_label(members[0], exp), SPENT_NOT_MONOCULTURE))
                 continue
             reps, skips = replicates_for_experiment(self.client, exp, spike)
             skipped += skips

@@ -15,6 +15,26 @@ Rules for this file:
 
 ## Current state
 
+- 2027-01-01: **the integrated form refuses a run in another organism's spent medium** (#365, Karoline:
+  "Build it"). It collected every single-strain run as a monoculture, so a recipient in a donor's
+  cell-free supernatant was one, and stage 1 would have taken the spent medium's rate and plateau as the
+  organism's own r_i and A_ii. `derive.monoculture_rates` has refused such a run since #358; this form has
+  its own reading and did not.
+  **What it cost was silence, not a number.** On a study holding only such a run that form returned no
+  record AND no skipped entry, where the replicate comparison names the run and says why. Measured live
+  on 2027-01-01, across the three studies this reader now understands (SMGDB00000022, SMGDB00000023 and
+  SMGDB00000024): 83, 4 and 180 single-strain spent-medium runs, 267 in all, every one batch, and not one
+  with a usable per-strain series (729 skips of "no usable per-strain series", 267 of "average of the
+  replicates"). That form reads per-strain series alone, so nothing reached the branch and nothing
+  published moves.
+  **The reason and the label are now one definition**, `derive.SPENT_NOT_MONOCULTURE` and
+  `derive.spent_run_label`, read by both readings, as the medium rule's name abbreviations are. The test
+  drives the same experiment through both and fails if either writes its own wording; removing the guard
+  fails it too, and so does changing the wording on one side.
+  **Not confirmed, and the guard does not rest on it:** #365 also argues that the medium key stops a spent
+  run pooling with a real monoculture of the same organism. It reads that way (a spent medium is its own
+  condition key), but the probe that would have measured it produced no fitted rate either way.
+
 - 2026-12-31: **the About page's "Next release" list is written, and LIMITATIONS has entries 9 and 10**
   (#377). `help.NEXT` was `()` at the stack tip, so nothing said what this release brings; it now holds
   eight lines, each with the pull request it describes in the comment above it, so the release pull request
