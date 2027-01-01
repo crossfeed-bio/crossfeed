@@ -320,6 +320,16 @@ content.
 
 ### Fixed
 
+- **The live check knows what a spent-medium arc is** (#361). It required a partner abundance on every
+  quantified arc whose evidence holds `biculture`, which a spent-medium arc's does not, so such an arc was
+  never asked for one. That was right, and nothing said so: no test stated it and the next edit to that
+  rule could have taken it away and failed the daily run on every such arc. A test now states it. Two
+  rules are new, because the check was silent about these arcs rather than satisfied by them: a
+  spent-medium arc that carries a coefficient is a violation, since a coefficient is an effect per unit of
+  the partner's abundance and the donor was never in the vessel; and an arc whose donor is in its own
+  community is a violation, since that is not the design. Every arc is also checked to lead to a node of
+  the network, asked for about the donor, written for every arc because it costs nothing.
+
 - **One unreachable read of the published artifact no longer costs a day of freshness** (#275, instance
   in #333). The daily All publish reads the artifact it would replace, so that a derivation which
   collapsed is refused, and it fails closed when that read does not succeed. It read once: on 2026-11-08

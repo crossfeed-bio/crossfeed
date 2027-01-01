@@ -15,6 +15,30 @@ Rules for this file:
 
 ## Current state
 
+- 2027-01-01: **the live check has rules of its own about a spent-medium arc** (#361). Checked first, one
+  line per acceptance criterion, which is why this took rules and not only a test.
+  - "A spent-medium arc with no partner abundance is not a violation": it HELD, by the wording of an
+    unrelated rule, which keys on `biculture`. Nothing stated it, and no test in `tests/test_live_check.py`
+    mentioned a spent-medium arc at all. A test states it now.
+  - "An arc that carries a coefficient, or names a donor the network does not hold, is a violation": NOT
+    implemented. The words "spent" and "donor" did not occur in `packaging/live_check.py`. A spent arc with
+    a coefficient passed, because the coefficient arm runs only where the derivation is `integrated` AND a
+    partner abundance is present, so such an arc skipped it.
+  - "Runs clean against the live published All network": met, in the weak sense that the check said nothing
+    about these arcs.
+  **Now three rules**, each pinned by a mutation that fails one test: no coefficient on a spent arc, the
+  donor not in its own community (the design's defining property), and every arc leading to a node. The
+  last is general rather than spent-only, since all 460 arcs of the live network already satisfy it.
+  **Measured, not argued:** with these rules in, the 2026-12-31 live network gives 40 problems, every one
+  the sparse-curve partner-abundance case, and NONE from the new rules. `main`'s own live check gives 0 on
+  the same network, because it carries #353's allowance for curves too sparse for a rate window and this
+  branch's base does not yet. With both in, the check is clean.
+  **Left out on purpose:** a rule that the medium string names the supernatant. It holds on all 146 live
+  arcs, and it would fail the daily run, which opens an issue, on a cosmetic rewording of a human-facing
+  string. **Not expressible from the published file:** "its control is a monoculture of the same carbon
+  source", which #361 asks for under What. The file carries the two experiment ids and no descriptions, so
+  the check cannot tell what the control was. That wants its own task under #354.
+
 - 2026-12-31: **the About page's "Next release" list is written, and LIMITATIONS has entries 9 and 10**
   (#377). `help.NEXT` was `()` at the stack tip, so nothing said what this release brings; it now holds
   eight lines, each with the pull request it describes in the comment above it, so the release pull request
