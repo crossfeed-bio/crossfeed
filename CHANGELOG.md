@@ -20,28 +20,27 @@ content.
 
 - **The Baranyi fit reaches its optimum when the lag collapses** (#298). Its Levenberg-Marquardt loop damped
   each step by the current diagonal of J'J. When a fit drives the lag toward zero, that column of the
-  Jacobian vanishes, the damped system stayed singular, and the fit stopped short of the best fit, with no
-  sign to the caller. It now damps by the largest diagonal seen so far, as MINPACK and R's `nls.lm` do.
-  Found by the foodnet project, whose fit was the same code. On 40 monoculture curves fitted by R
-  `growthrates` with the same objective, starts and guards, R found a lower residual on 13 before this
-  fix and on none after it. Measured live on all of mGrowthDB against 0.5.0 on 2026-11-04:
-  - **Nothing changes by default**: the 223 arcs of All, gLV mode with either rate method, and
-    `--metric growth_rate` (39 arcs) are identical.
-  - **Lags (`--report-rates`)**: *Bacteroides thetaiotaomicron VPI-5482*'s goes from 0.667 to 0.703 h.
-    Two lags that were already zero stay zero (below 1e-11 h), and one moves by 1e-4 h.
-  - **With `--rate-method baranyi`**, four of six organisms' rates move:
-    - *B. thetaiotaomicron*: 0.787 to 0.838 /h, now over 9 replicates instead of 11, since two curves
-      whose best fit lies past the guard are now refused, and the refusal says so (it gave the R2 of the
-      best fit inside the guard, which sent a reader to the data rather than to the guard);
-    - *Faecalibacterium duncaniae A2-165*: 0.366 to 0.398 /h;
-    - *Roseburia intestinalis L1-82*: 0.603 to 0.624 /h;
-    - *Blautia hydrogenotrophica DSM 10507*: 0.259 to 0.257 /h.
-  - **Arcs with `--metric growth_rate --rate-method baranyi`**: 19 of the 24 change strength.
-    - Three now rest on one replicate and are undetermined (two were absent, one present). One of them
-      changes sign: *R. intestinalis* to *B. thetaiotaomicron* in BTRI_WC, 0.91 to -0.55, now resting
-      on the one monoculture curve left after the two refusals above.
-    - Of the rest, the largest change is -0.55 to -0.35, and one arc moves from absent to present
-      (-0.1124 to -0.1139, at the threshold).
+  Jacobian vanishes, so raising the damping added nothing, the system stayed singular, and the fit stopped
+  short of the best fit with no sign to the caller. It now damps by the largest diagonal seen so far, as
+  MINPACK and R's `nls.lm` do. Found by the foodnet project, whose fit was the same code: on 40 monoculture
+  curves fitted by R `growthrates` with the same objective, starts and guards, R found a lower residual on
+  13 before this fix and on none after it.
+  A refusal whose better fit lies past the guard (5 times the steepest observed slope) now names the guard
+  and the rate that fit puts past it. It used to give the R2 of the best fit INSIDE the guard, which was
+  true and sent a reader to the data rather than to the guard.
+  **No number changes, measured live on the whole of mGrowthDB on 2027-01-01.** The All network (236 arcs)
+  is identical by default; with `--metric growth_rate --rate-method baranyi` its 13 arcs are identical; and
+  across the three studies this was diagnosed on, every one of the 36 fitted monoculture curves gives the
+  same rate, lag and R2, with the same 5 refused. The published report changes only in the timestamp of
+  its header.
+  **It did move numbers when it was measured against 0.5.0 on 2026-11-04**, which is the measurement
+  recorded on its issue: four of six organisms' Baranyi rates moved and 19 of 24 arcs changed strength.
+  Both the corpus and this tool have moved since, and the same invocation now yields 13 arcs where it
+  yielded 24, so those figures describe that day and not this release. The condition the fix is for still
+  arises: on three of those curves the damped system still goes singular, and with the fix the loop
+  recovers rather than running out of attempts. The defect is pinned by a synthetic curve that IS the
+  model with no lag, where the exact answer is known: without the fix the fit returns 0.802 for a rate of
+  1.0, with it the rate to six decimals.
 - **An mGrowthDB outage no longer opens an issue saying an arc broke a property** (#353). The live check
   reads an arc's curves back when that arc carries no partner abundance, to see whether they are too
   sparse for a rate window to be fitted in them at all. An arc whose curves mGrowthDB would not serve was
