@@ -357,6 +357,36 @@ def test_the_workflow_sets_the_description_on_every_run():
     assert "ALLOW_DROP: ${{ inputs.allow_drop }}" in wf
 
 
+def test_every_alarm_the_workflow_reads_is_one_the_workflow_itself_filed():
+    """#380, Craig's agent: the workflow keys its alarms on a label and for a release asked nobody who
+    filed the issue. Two ways that went wrong, one in each direction. A green run listed every OPEN issue
+    under `all-network-failed` or `live-check-failed` and closed each, so an issue a PERSON filed under
+    one of those labels was closed with "Published again" or "Every property holds again" left on it. And
+    each alarm reads `.[0].number` under its own label to decide whether one is already open, so a
+    person's issue there swallowed the next alarm, which commented "Again" on it rather than opening its
+    own.
+
+    Both are the same missing test, so this pins the rule for all six reads rather than the six lines:
+    every `gh issue list` in this workflow filters by author. A seventh read added without the filter
+    fails here, which is the point, since the two that existed were written months apart.
+    """
+    import pytest
+    path = ROOT / ".github" / "workflows" / "all-network.yml"
+    if not path.exists():
+        pytest.skip("no .github in this tree (an unpacked sdist)")
+    wf = path.read_text(encoding="utf-8")
+    reads = [ln.strip() for ln in wf.splitlines() if "gh issue list" in ln]
+    assert len(reads) == 6, "three alarms, each deciding whether one is open and each closing its own"
+    assert all('--author "$ALARMS"' in ln for ln in reads), reads
+    # The author is the Actions app, which is what `gh` reports as the login of an issue this workflow
+    # filed. It is declared ONCE, in the workflow's own env, and every step inherits it: six copies would
+    # be a value that gets changed five times, and a read whose filter silently stopped matching goes
+    # back to swallowing alarms, which is the direction of this bug that nobody sees (Craig's agent on
+    # the pull request, 2027-01-01). So one declaration, and no step of its own.
+    assert wf.count("ALARMS: app/github-actions") == 1
+    assert "env:\n  ALARMS: app/github-actions\n" in wf, "declared at the workflow level, not in a step"
+
+
 def test_main_publishes_nothing_when_the_floor_refuses(tmp_path, monkeypatch):
     monkeypatch.setattr(publish_all, "run_query", lambda *a, **k: {**_result(), "errors": []})
     monkeypatch.delenv("ALLOW_DROP", raising=False)

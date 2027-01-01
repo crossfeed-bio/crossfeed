@@ -15,6 +15,30 @@ Rules for this file:
 
 ## Current state
 
+- 2027-01-01: **a transient corpus read no longer ends a run** (#380, filed by Craig's agent).
+  `fetch.study_ids_in_order` raised on any failure that was not a 404, so the daily All network died
+  there on 2026-12-21 and 2026-12-24 before deriving or publishing anything, and so did any run of the
+  tool asking for All. It now asks a batch again, up to `CORPUS_READS` reads with `CORPUS_BACKOFF`
+  waits, matching `publish_all.previous_arcs`, which got the same retry for the PUBLISHED ARTIFACT in
+  #335 on top of the fail-closed floor of #275. **Only an answer waiting fixes** is asked again
+  (`WAITS_OUT`, or no status at all, which is the network); a 403 reports on the first read, as the
+  artifact read's rule has it. One correction to the report's framing, which does not change its
+  conclusion: `MGrowthDBClient._request` already retries a network failure or a 5xx three times, so the
+  client's attempts are one read of this retry, and it was never a single timeout that ended a run.
+  **The floor did not move**: a corpus that cannot be read is still never read as mGrowthDB holding
+  fewer studies. The message now says how often it asked.
+  **The same report's second finding, and it carried two ways rather than one.** The daily workflow's
+  alarms key on a label and asked nobody who filed the issue, so a green run closed an issue a PERSON
+  filed under `all-network-failed` or `live-check-failed`, and, in the direction the report did not
+  name, an alarm reading `.[0].number` under its own label found a person's issue and commented "Again"
+  on it instead of opening its own. All six reads now pass `--author "$ALARMS"` (`app/github-actions`,
+  which is what `gh` reports as the login of an issue the workflow filed), declared ONCE in the
+  workflow's own `env:` and inherited by every step: six copies are a value that gets changed five times,
+  and a read whose filter stops matching goes back to swallowing alarms, which is the direction of this
+  bug nobody sees (Craig's agent on the pull request, 2027-01-01).
+  `tests/test_publish_all.py` pins both, the filter on all six reads and the single declaration, so a
+  seventh read added without the filter fails the build.
+
 - 2026-12-20: **a stated carbon source now tells two media apart** (#355, the first task of the
   spent-medium feature #354). `media.alterations` could not read a concentration written as "2% (w/v)
   lactose", or the same form after a plus sign, because a compound may not begin with a bracket: the five

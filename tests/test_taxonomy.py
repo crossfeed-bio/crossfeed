@@ -1,6 +1,7 @@
 """Species name to NCBI taxon id, against a fake mGrowthDB client (no live calls)."""
 import pytest
 
+from grownet.mgrowthdb import MGrowthDBError
 from grownet.taxonomy import resolve_species, species_index
 
 FP, BH, RI = 853, 53443, 536231
@@ -175,3 +176,67 @@ def test_an_organism_known_only_to_its_genus_is_in_that_genus():
     index = {"bacteroides fragilis": {1: "Bacteroides fragilis NCTC 9343"},
              "unclassified bacteroides": {2: "unclassified Bacteroides"}}
     assert resolve_species(["Bacteroides"], index)["taxon_ids"] == [1, 2]
+
+
+# ---- an unreachable corpus read does not cost a day ------------------------------------------------
+
+class _FlakyStudies:
+    """`get_study` fails the first `failures` times it is asked for any id, then answers."""
+
+    def __init__(self, held, failures, error):
+        self.held, self.failures, self.error = held, failures, error
+        self.reads, self.waits = 0, []
+
+    def get_study(self, study_id):
+        self.reads += 1
+        if self.failures > 0:
+            self.failures -= 1
+            raise self.error
+        if study_id not in self.held:
+            raise MGrowthDBError(f"no such study: {study_id}", status=404)
+        return {"id": study_id, "experiments": []}
+
+    def get_experiment(self, _):
+        return None
+
+
+def _crawl(client, max_studies=4, miss_run=2):
+    from grownet.fetch import study_ids_in_order
+    return study_ids_in_order(client, "SMGDB{:08d}", max_studies, miss_run, sleep=client.waits.append)
+
+
+def test_a_corpus_read_that_waiting_fixes_is_asked_again_before_the_crawl_gives_up():
+    """#380, Craig's agent: the daily All network failed on 2026-12-21 and 2026-12-24 in this one place,
+    before anything was derived or published, and both tracebacks end here. The artifact read got a
+    run-level retry in #335 on top of the fail-closed floor of #275; this path, which reads the corpus
+    itself, had none, so an id still unreachable after the client's own three attempts ended the whole
+    crawl and the day's publish with it.
+
+    One read of four fails here, so the crawl has to come back with the study it holds and to have waited
+    once. Its own retry is ON TOP of the client's: `MGrowthDBClient._request` already tries a network
+    failure or a 5xx three times, so reaching this retry means an id unreadable after those.
+    """
+    client = _FlakyStudies({"SMGDB00000001"}, 1, MGrowthDBError("timed out", status=None))
+    assert _crawl(client) == ["SMGDB00000001"]
+    assert client.waits == [2.0]
+
+
+def test_an_answer_that_waiting_cannot_fix_ends_the_crawl_on_the_first_read():
+    """The retry is the transient case alone and not a blanket, which is the rule `previous_arcs` keeps
+    for the artifact read. A 403 is not an answer waiting fixes, so it raises at once and waits not at
+    all: four slow reads behind a delay would report the same thing later."""
+    client = _FlakyStudies({"SMGDB00000001"}, 1, MGrowthDBError("forbidden", status=403))
+    with pytest.raises(MGrowthDBError, match="could not be read"):
+        _crawl(client)
+    assert client.waits == []
+    assert client.reads == 4          # the batch is asked for WORKERS ids at a time, once, and no more
+
+
+def test_an_unreachable_corpus_still_ends_the_crawl_and_says_how_often_it_asked():
+    """The floor does not move: a corpus that cannot be read is never read as mGrowthDB holding fewer
+    studies. What changes is that it is believed only after the reads run out, and the message says so,
+    because a log that does not say how often it asked cannot tell an outage from a blip."""
+    client = _FlakyStudies({"SMGDB00000001"}, 99, MGrowthDBError("timed out", status=None))
+    with pytest.raises(MGrowthDBError, match="on 4 of 4 reads"):
+        _crawl(client)
+    assert client.waits == [2.0, 4.0, 8.0]

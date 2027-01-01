@@ -18,6 +18,21 @@ content.
 
 ### Fixed
 
+- **An unreachable read of the corpus itself no longer costs a day of freshness** (#380). The crawl that
+  finds which studies mGrowthDB holds raised on any answer that was not "no such study", so an id still
+  unreadable after the client's own three attempts ended the whole run before anything was derived or
+  published. The daily All network failed that way on 2026-12-21 and 2026-12-24, and a run of the tool
+  asking for All failed the same way. A batch whose failures are all of the kind waiting fixes is now
+  asked again, up to four reads with waits of 2, 4 and 8 seconds, which is what the read of the published
+  artifact already did. The floor does not move: a corpus that cannot be read is still never read as
+  mGrowthDB holding fewer studies, and an answer waiting cannot fix, such as a 403, still reports on the
+  first read. The message now says how often it asked, so a log tells an outage from a blip.
+  The same report found that the daily workflow's three alarms keyed on a label and asked nobody who
+  filed the issue, so a green run closed an issue a person had filed under one of those labels and an
+  alarm commented on a person's issue instead of opening its own. Each of the six reads now filters by
+  author, from one declaration the whole workflow shares, and a test fails if a seventh is added without
+  it.
+
 - **An mGrowthDB outage no longer opens an issue saying an arc broke a property** (#353). The live check
   reads an arc's curves back when that arc carries no partner abundance, to see whether they are too
   sparse for a rate window to be fitted in them at all. An arc whose curves mGrowthDB would not serve was
