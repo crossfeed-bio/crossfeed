@@ -1246,6 +1246,21 @@ pooled into one equation (`subcommunity.pool`), numpy 2.2.6 and scipy 1.13.0:
   `rates._until_decline`, which would make it tell "holding" from "falling steadily" rather than leaving
   that entirely to the limit downstream. Raised 2026-10-07 (#155 item 9); it changes which curves
   certify, so it is a method choice.
+- **Do spent-medium comparisons belong in the same multiple-testing family as the co-culture ones?** The
+  Benjamini-Hochberg correction runs over every comparison of one derivation, across studies rather than
+  per study (settled 2026-09-30 with Karoline, who kept it over her agent's per-study suggestion). The
+  spent-medium comparisons joined that family by inheriting it, which nobody chose. Measured on the whole
+  corpus on 2027-01-01, main against the integrated branch: the family goes from 128 tests to 222, 94 of
+  them spent-medium, and all 128 of the co-culture arcs that carry a q get a different one, 71 larger and
+  57 smaller, the largest change +58.3 per cent. No arc changes status or outcome, since neither reads q,
+  and 3 arcs cross the conventional q = 0.05 line, from 0.0500065 to 0.0475086, which a reader filtering
+  there would see. Karoline asked for these arcs to be "reported separately from co-culture arcs", which
+  settles the file and the report and says nothing about the correction. Options: one family, as today;
+  one family per evidence kind, so a co-culture q does not move when a spent-medium study is added; or one
+  family per derivation and evidence kind together. Proposed default: a family per evidence kind, since
+  the two kinds answer different questions and a reader comparing two releases should not see a
+  co-culture q move because a spent-medium study arrived. Raised 2027-01-01 while verifying #354's
+  acceptance criterion 9; it changes reported q values, so it is a method choice.
 This is the single place where open method and format questions are collected, so Karoline and Craig
 can settle several at once. Agents add a question here (with the options, a proposed default, and the
 issue it came from) instead of deciding it; a settled item moves to "Decisions" in

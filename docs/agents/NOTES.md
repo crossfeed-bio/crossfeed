@@ -15,6 +15,27 @@ Rules for this file:
 
 ## Current state
 
+- 2027-01-01: **one branch holds the whole spent-medium feature, and the merge of `main` into it found
+  two things no per-branch check could.** The feature was spread over eleven pull requests, none of which
+  contained the other two at the end (#381 and #383 are siblings off #378), and `main` had moved 16
+  commits away. Karoline's instruction of 2026-09-27 is one branch for a human to test, so
+  `spent-medium-all` is `main` plus #378's stack plus #381 plus #383, merged in that order.
+  - **`live_check._needs_partner_abundance` read `e.evidence == "biculture"`**, which is false for every
+    arc once /v7 makes `evidence` a list. Both sides of the merge wrote that condition, main as this
+    helper and the stack inline as `in`, and the conflict offered them as a choice: taking main's line
+    alone would have switched the partner-abundance check off in silence and left `make check` green. It
+    now tests `in`.
+  - **#353's own test asserted the published arc's `evidence` is the string `"biculture"`.** It is the one
+    test that failed on the merged tree and on neither parent. Asserted on the file rather than on the
+    model's reading, since `as_evidence` accepts both forms and would hide it.
+  Measured on the merged branch: the corpus derives 356 arcs above the threshold and 104 below, identical
+  in every field to what the stack tip alone derives, and the daily live check reports 0 problems where
+  #383's own base reported 40, because `main` carries #353's sparse-curve allowance and that base does
+  not. The external network check (the three studies of Craig's example, three metrics each, arcs below
+  the threshold included) compares 412 arcs against `main`: none gone, none new, no strength changed, and
+  the only differences are 322 p-values at the 1e-16 level and #377's deliberate rewording of the
+  start-density note to "without the source".
+
 - 2027-01-01: **the live check has rules of its own about a spent-medium arc** (#361). Checked first, one
   line per acceptance criterion, which is why this took rules and not only a test.
   - "A spent-medium arc with no partner abundance is not a violation": it HELD, by the wording of an
