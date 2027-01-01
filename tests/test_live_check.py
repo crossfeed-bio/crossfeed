@@ -920,3 +920,58 @@ def test_the_current_file_is_checked_as_written_and_not_as_the_model_reads_it_ba
     current.write_text(json.dumps(payload))
     problems = live_check.check_published(str(out))[0]
     assert any("invalid as written" in p and "below the threshold" in p for p in problems), problems
+
+
+# ---- what is specific to a spent-medium arc (#361) --------------------------------------------------
+
+def _spent(source="a", target="b", **extra):
+    """A spent-medium arc: the donor is NOT in the vessel, so it has no partner abundance by
+    construction, and the medium names whose supernatant the recipient grew in."""
+    fields = {"evidence": "spent_medium", "partner_abundance": None, "community": [target],
+              "medium": f"mZMB (+supernatant of {source.upper()} grown on lactose, -carbon, -cell)",
+              "technique": "culture-level od", "collection_time": "unrecorded"}
+    return _quantified(source=source, target=target, **{**fields, **extra})
+
+
+def test_a_spent_medium_arc_is_not_asked_for_a_partner_abundance_and_a_biculture_arc_still_is():
+    """The first of #361's acceptance checks, and the reason it is written down: the rule requires a
+    partner abundance on every quantified arc whose evidence holds `biculture`, and a spent-medium arc has
+    none, since the donor is not in the vessel to be counted. It held before this test by the wording of
+    that rule alone and nothing said so, which is how the next edit to it could have taken the exemption
+    away and failed the daily run on every such arc, as the sparse curves of SMGDB00000032 did (#352).
+
+    Measured on the live network (2027-01-01) before this went in: 40 problems, every one a biculture arc
+    of SMGDB00000032 missing a partner abundance, and not one of its 146 spent-medium arcs among them.
+    """
+    assert network_problems(_net([_spent()]), "x") == []
+    biculture = _quantified(source="c", target="d", partner_abundance=None)
+    assert any("missing partner_abundance" in p for p in network_problems(_net([biculture]), "x"))
+
+
+def test_a_spent_medium_arc_that_carries_a_coefficient_is_a_violation():
+    """#361's second acceptance check. A coefficient is an effect per unit of the partner's abundance, so
+    an arc with no partner in the vessel cannot have one, and a writer that puts one there is saying the
+    donor's density was measured. It passed before: the coefficient arm runs only where the derivation is
+    `integrated` AND a partner abundance is present, so a spent arc skipped it and went through with only
+    the general "a coefficient with no unit" rule able to bite."""
+    arc = _spent(coefficient=-1.2e-9, coefficient_unit="1/(h x Cells/mL)")
+    assert any("coefficient" in p for p in network_problems(_net([arc]), "x"))
+
+
+def test_a_spent_medium_arc_whose_donor_the_network_does_not_hold_is_a_violation():
+    """#361's second acceptance check, other half. The donor is named as the arc's source and is the one
+    organism of a spent-medium design that was never in the vessel, so it is the endpoint a writer can
+    leave out of the nodes. The rule is general, for every arc rather than these alone: measured over the
+    live network (2027-01-01), all 460 arcs have both endpoints among the 42 nodes, so it costs nothing
+    and a reader of any arc can follow it to a node."""
+    net = _net([_spent()])
+    del net.nodes["a"]
+    assert any("not a node of this network" in p for p in network_problems(net, "x"))
+
+
+def test_a_spent_medium_arc_whose_donor_is_in_the_vessel_is_not_a_spent_medium_arc():
+    """What makes the design what it is: the recipient grew in cell-free supernatant, so the donor is
+    absent from the vessel. An arc saying otherwise has either the wrong evidence or the wrong community,
+    and every number on it was read as a comparison it is not. Holds on all 146 live arcs."""
+    arc = _spent(community=["a", "b"])
+    assert any("in the vessel" in p for p in network_problems(_net([arc]), "x"))

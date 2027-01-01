@@ -318,6 +318,16 @@ content.
 
 ### Fixed
 
+- **The live check knows what a spent-medium arc is** (#361). It required a partner abundance on every
+  quantified arc whose evidence holds `biculture`, which a spent-medium arc's does not, so such an arc was
+  never asked for one. That was right, and nothing said so: no test stated it and the next edit to that
+  rule could have taken it away and failed the daily run on every such arc. A test now states it. Two
+  rules are new, because the check was silent about these arcs rather than satisfied by them: a
+  spent-medium arc that carries a coefficient is a violation, since a coefficient is an effect per unit of
+  the partner's abundance and the donor was never in the vessel; and an arc whose donor is in its own
+  community is a violation, since that is not the design. Every arc is also checked to lead to a node of
+  the network, asked for about the donor, written for every arc because it costs nothing.
+
 - **The integrated form no longer reads a run in another organism's spent medium as a monoculture**
   (#365, authorized by Karoline on 2027-01-01). A recipient grown in a donor's cell-free supernatant is
   one strain in the vessel, so that form collected it as a monoculture of the recipient, where the growth

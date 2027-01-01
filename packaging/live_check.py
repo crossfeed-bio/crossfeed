@@ -196,6 +196,23 @@ def arc_problems(e, derivation: str, k: float | None = None, names: dict | None 
     if missing:
         out.append(f"{where}: missing {', '.join(sorted(set(missing)))}")
 
+    # WHAT IS SPECIFIC TO A SPENT-MEDIUM ARC (#361). The donor is not in the vessel, which is what this
+    # design is, and two things follow that no general rule here states. The first acceptance check of
+    # that issue, that such an arc is not asked for a partner abundance, needs no rule: the rule above
+    # keys on `biculture`, which a spent arc's evidence does not hold. It needed a TEST, because it held
+    # by the wording of an unrelated rule and nothing said so.
+    if "spent_medium" in e.evidence:
+        if e.coefficient is not None:
+            # a coefficient is an effect per unit of the partner's abundance, so an arc with no partner in
+            # the vessel cannot carry one. This passed before: the coefficient arm below runs only where
+            # the derivation is `integrated` AND a partner abundance is present, so such an arc skipped it
+            out.append(f"{where}: a spent-medium arc carries coefficient {e.coefficient:.6g}, and the "
+                       "donor whose effect it would measure was never in the vessel")
+        if e.source in (e.community or ()):
+            # either the evidence or the community is wrong, and every number on the arc was read as a
+            # comparison it is not
+            out.append(f"{where}: the donor is in the vessel, so this is not a spent-medium design")
+
     s = e.strength
     if s is not None:
         if e.weight is not None and abs(e.weight - abs(s)) > ROUNDED:
@@ -251,6 +268,14 @@ def network_problems(net, label: str, k=None, sparse=frozenset()) -> list:
             if node.identity == "genus" and not node.merged_nodes]
     for e in net.edges:
         out += [f"{label}: {p}" for p in arc_problems(e, derivation, k, names, sparse)]
+        # EVERY ARC LEADS TO A NODE. Asked for by #361 about the donor of a spent-medium arc, which is the
+        # one organism of that design never in the vessel and so the endpoint a writer can leave out of
+        # the nodes; written for every arc because it costs nothing. Measured over the live network
+        # (2027-01-01): all 460 arcs have both endpoints among the 42 nodes.
+        for role, nid in (("source", e.source), ("target", e.target)):
+            if nid not in net.nodes:
+                out.append(f"{label}: {e.source} -> {e.target} has a {role}, {nid}, that is "
+                           "not a node of this network")
         for sid in e.study_ids:
             study = net.studies.get(sid)
             if study is None:
