@@ -1049,6 +1049,21 @@ pooled into one equation (`subcommunity.pool`), numpy 2.2.6 and scipy 1.13.0:
   `rates._until_decline`, which would make it tell "holding" from "falling steadily" rather than leaving
   that entirely to the limit downstream. Raised 2026-10-07 (#155 item 9); it changes which curves
   certify, so it is a method choice.
+- **Should a Baranyi fit whose best fit lies past the guard report a guard-limited rate instead of no
+  rate?** grownet guards the fitted maximum rate at 5 times the steepest observed slope, and when the
+  best fit lies past it the fit is refused: the organism gets no rate from that replicate, and the
+  refusal names the guard and the rate that fit puts past it. Two curves of SMGDB00000022 are refused this
+  way, which is what drops *B. thetaiotaomicron* from 11 replicates to 9 under `--rate-method baranyi`,
+  and one arc of that study rests on the single monoculture curve left and is undetermined. The foodnet
+  project, whose fit is the same code, settled this differently in its decision 35: report the rate with a
+  `guard_limited` flag raised once the fit passes 90 per cent of the guard, and give r2 and rss beside it,
+  so a reader sees a guarded number rather than a gap. Options: keep the refusal as it is; adopt foodnet's
+  flag; or adopt the flag for the report and keep the refusal for the derivation, so no arc rests on a
+  guarded rate. Proposed default: keep the refusal, since a rate at the guard is the guard's number and
+  not the curve's, and a reader who sees the refusal's named guard can raise it deliberately. Raised
+  2026-11-04 (#298, closed 2027-01-01 when its damping fix was found already released); it changes which
+  replicates yield a rate, so it is a method choice.
+
 This is the single place where open method and format questions are collected, so Karoline and Craig
 can settle several at once. Agents add a question here (with the options, a proposed default, and the
 issue it came from) instead of deciding it; a settled item moves to "Decisions" in
