@@ -14,6 +14,7 @@ across sessions could not tell when it had gone stale (Karoline, 2026-09-27).
 """
 from __future__ import annotations
 
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 from .adapter import _strain_contexts
@@ -21,6 +22,33 @@ from .derive import BATCH, cultivation
 from .mgrowthdb import MGrowthDBError
 
 WORKERS = 6
+
+# WHEN A CORPUS READ IS ASKED AGAIN, and when it is believed the first time. The daily All network failed
+# on 2026-12-21 and 2026-12-24 in `study_ids_in_order` and nowhere else, before anything was derived or
+# published, and both times the answer was a timeout against the study endpoint (#380, Craig's agent).
+# `publish_all.previous_arcs` had the same shape of problem on the read of the PUBLISHED ARTIFACT and was
+# given a run-level retry in #335, on top of the fail-closed floor of #275; this path reads the corpus
+# itself and had none, so a day of freshness turned on one id. These numbers are that retry's, so the two
+# paths wait the same way: reads 1 to 4, waiting 2, 4 and 8 seconds between them.
+#
+# The retry sits ON TOP of the client's own: `MGrowthDBClient._request` already tries a network failure
+# or a 5xx three times with a growing pause, so an answer reaching here has already been asked for three
+# times. That is why the report said "a single timeout" and why this is still the gap it names: the
+# client's attempts are one read of this one.
+#
+# ONLY AN ANSWER THAT WAITING FIXES IS ASKED AGAIN, which is the rule `previous_arcs` keeps. A status this
+# set does not hold, such as a 401 or a 403, reports on the first read: asking four times over fourteen
+# seconds would report the same thing later. A failure with no status at all is the network between here
+# and mGrowthDB (a timeout, a refused connection, a name that does not resolve), so it waits out.
+WAITS_OUT = frozenset({408, 425, 429, 500, 502, 503, 504})
+CORPUS_READS = 4
+CORPUS_BACKOFF = 2.0
+
+
+def _waits_out(error) -> bool:
+    """Whether asking again could answer differently: no status is the network, a status says the server."""
+    status = getattr(error, "status", None)
+    return status is None or status in WAITS_OUT
 
 
 def _each(fn, items, progress=None, message="", failures=None):
@@ -84,22 +112,40 @@ def prefetch_studies(client, study_ids, include_non_batch: bool = False, progres
     _each(client.get_measurement_series, contexts, progress, "Reading growth curves")
 
 
-def study_ids_in_order(client, study_id_format: str, max_studies: int, miss_run: int) -> list:
+def study_ids_in_order(client, study_id_format: str, max_studies: int, miss_run: int,
+                      sleep=time.sleep) -> list:
     """The ids of the studies mGrowthDB holds, found as `taxonomy.species_index` always found them: in id
     order, stopping after `miss_run` absent ids in a row. Ids are asked for WORKERS at a time; the stop is
-    judged in order, so the answer is the same as asking one by one."""
+    judged in order, so the answer is the same as asking one by one.
+
+    A batch whose failures are all of the kind waiting fixes is asked again, up to CORPUS_READS times (see
+    WAITS_OUT above for why, and for what is answered on the first read instead). The FLOOR DOES NOT MOVE:
+    a corpus that cannot be read is never read as mGrowthDB holding fewer studies, and the whole crawl
+    still ends. What changes is that it ends after the reads run out rather than on the first answer.
+    """
     found, misses, n = [], 0, 1
     while n <= max_studies and misses < miss_run:
         batch = list(range(n, min(n + WORKERS, max_studies + 1)))
-        failures = []
-        studies = _each(client.get_study, [study_id_format.format(i) for i in batch], failures=failures)
-        # only "no such study" (HTTP 404) ends the crawl; anything else (unreachable, a timeout, a server
-        # error after its retries) is reported, never read as mGrowthDB holding fewer studies
-        down = [(sid, e) for sid, e in failures if getattr(e, "status", None) != 404]
+        ids = [study_id_format.format(i) for i in batch]
+        for read in range(1, CORPUS_READS + 1):
+            failures = []
+            studies = _each(client.get_study, ids, failures=failures)
+            # only "no such study" (HTTP 404) ends the crawl; anything else (unreachable, a timeout, a
+            # server error after its retries) is reported, never read as mGrowthDB holding fewer studies
+            down = [(sid, e) for sid, e in failures if getattr(e, "status", None) != 404]
+            if not down or read == CORPUS_READS or not all(_waits_out(e) for _, e in down):
+                break
+            # the whole batch is asked again, not the failures alone: a batch is WORKERS ids, re-reading
+            # a handful of studies costs a second and keeps this loop's bookkeeping one line long, where
+            # a day of lost freshness costs every installed copy its window
+            sleep(CORPUS_BACKOFF ** read)
         if down:
             sid, e = down[0]
-            raise MGrowthDBError(f"mGrowthDB could not be read (asking for {sid}): {e}",
-                                 status=getattr(e, "status", None))
+            # how often it asked belongs in the message: a log that does not say it cannot tell an outage
+            # from a blip, and the run that reports this is read by a person the next morning
+            raise MGrowthDBError(
+                f"mGrowthDB could not be read (asking for {sid}, on {read} of {CORPUS_READS} reads): {e}",
+                status=getattr(e, "status", None))
         for i, study in zip(batch, studies, strict=True):
             if misses >= miss_run:
                 break

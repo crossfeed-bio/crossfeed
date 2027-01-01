@@ -66,11 +66,19 @@ jobs:
         if: always() && steps.describe.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
+          # WHO OPENED THE ALARM. Each step below keys on a label, and for a release none asked who
+          # filed the issue. So a green run closed an issue a PERSON had filed under one of these
+          # labels, leaving "Published again" on it, and an alarm that found such an issue open
+          # commented "Again" on it instead of opening its own (#380, Craig's agent, who found the
+          # first direction; the second is the same cause the other way round). The workflow posts as
+          # the Actions app, so this filter returns its own issues and the three labels stay free for
+          # people to use.
+          ALARMS: app/github-actions
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           gh label create all-network-description-stale --color FBCA04 --force \
             --description "The daily All network was published and its release description could not be updated"
-          open=$(gh issue list --label all-network-description-stale --state open --json number -q '.[0].number')
+          open=$(gh issue list --author "$ALARMS" --label all-network-description-stale --state open --json number -q '.[0].number')
           if [ -n "$open" ]; then
             gh issue comment "$open" --body "Again: $RUN"
           else
@@ -80,9 +88,10 @@ jobs:
         if: always() && steps.describe.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
+          ALARMS: app/github-actions
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          for n in $(gh issue list --label all-network-description-stale --state open --json number -q '.[].number'); do
+          for n in $(gh issue list --author "$ALARMS" --label all-network-description-stale --state open --json number -q '.[].number'); do
             gh issue close "$n" --comment "Described again: $RUN"
           done
       - name: check the properties of what was derived from the live corpus
@@ -98,12 +107,13 @@ jobs:
         if: failure() && steps.live.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
+          ALARMS: app/github-actions
           OUTCOME: ${{ steps.live.outputs.outcome }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           gh label create live-check-failed --color D93F0B --force \
             --description "The live check of what grownet derives failed: a broken property or a run that could not check"
-          open=$(gh issue list --label live-check-failed --state open --json number -q '.[0].number')
+          open=$(gh issue list --author "$ALARMS" --label live-check-failed --state open --json number -q '.[0].number')
           if [ -n "$open" ]; then
             gh issue comment "$open" --body "Failed again ($OUTCOME): $RUN"
           else
@@ -118,9 +128,10 @@ jobs:
         if: always() && steps.live.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
+          ALARMS: app/github-actions
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          for n in $(gh issue list --label live-check-failed --state open --json number -q '.[].number'); do
+          for n in $(gh issue list --author "$ALARMS" --label live-check-failed --state open --json number -q '.[].number'); do
             gh issue close "$n" --comment "Every property holds again: $RUN"
           done
       - name: say so when the build fails
@@ -131,11 +142,12 @@ jobs:
         if: failure() && steps.publish.outcome != 'success'
         env:
           GH_TOKEN: ${{ github.token }}
+          ALARMS: app/github-actions
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           gh label create all-network-failed --color B60205 --force \
             --description "The daily All network could not be derived or published"
-          open=$(gh issue list --label all-network-failed --state open --json number -q '.[0].number')
+          open=$(gh issue list --author "$ALARMS" --label all-network-failed --state open --json number -q '.[0].number')
           if [ -n "$open" ]; then
             gh issue comment "$open" --body "Failed again: $RUN"
           else
@@ -145,8 +157,9 @@ jobs:
         if: always() && steps.publish.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
+          ALARMS: app/github-actions
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          for n in $(gh issue list --label all-network-failed --state open --json number -q '.[].number'); do
+          for n in $(gh issue list --author "$ALARMS" --label all-network-failed --state open --json number -q '.[].number'); do
             gh issue close "$n" --comment "Published again: $RUN"
           done
