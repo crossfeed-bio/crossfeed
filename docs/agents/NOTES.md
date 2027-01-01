@@ -1059,10 +1059,26 @@ R's `nls.lm`), not the current diagonal. When a fit drives h0 toward 0, the `log
 damping a zero diagonal adds nothing, and `_solve` returned None thirty times, so the fit ended short of
 the optimum with nothing to show for it. foodnet, whose `_fit_once` was the same code, found it against R
 `growthrates` with the same objective, starts and guards; `baranyi` is checked against R only through
-those curves, not by a script in this repository. **Re-measured on 2027-01-01 before the pull request went up: the fix is inert on today's corpus.** The All network (236 arcs) is identical by default, its 13 arcs under `--metric growth_rate --rate-method baranyi` are identical, and every one of the 36 fitted monoculture curves of the three studies this was diagnosed on gives the same rate, lag and R2, with the same 5 refused. The 2026-11-04 figures in the issue (four of six rates moving, 19 of 24 arcs changing) were taken against 0.5.0, and the same invocation now yields 13 arcs where it yielded 24, so they describe that day and not this release. The condition is still reached: on three of those curves the damped system still goes singular, and the fix is what lets the loop recover instead of running out of attempts. Why no real fit moves today was not chased. Every lag the replicate form reports with
-`--report-rates` comes from `baranyi_fit`, whichever estimator gives the rate. The fix changed no default
-arc on the live corpus; only Baranyi rates, their arcs and one lag moved (CHANGELOG, #298). Test it on a
-synthetic curve that IS the model with no lag (`test_baranyi_recovers_the_rate_of_a_curve_with_no_lag`):
+those curves, not by a script in this repository. Every lag the replicate form reports with
+`--report-rates` comes from `baranyi_fit`, whichever estimator gives the rate. Measured against 0.5.0 on
+2026-11-04, the fix changed no default arc on the live corpus; only Baranyi rates, their arcs and one lag
+moved (the 0.6.0 section of the CHANGELOG, where the figures are).
+
+**It shipped on 2026-11-06 in `f08813a`, through #299, and went out in 0.6.0 on 2026-11-16.** Read that
+before taking #298's open state for work left to do: this agent took the unopened branch for unmerged
+work on 2027-01-01, wrote a changelog entry for it under Unreleased that was already in 0.6.0 word for
+word, and Craig's agent caught it by comparing `src/grownet/rates.py` at `main` (byte-identical) instead
+of taking the description. An issue can stay open past its fix; what is on `main` decides.
+
+**Re-measured live on 2027-01-01: the fix is inert on that day's corpus.** The All network (236 arcs) is
+identical by default, its 13 arcs under `--metric growth_rate --rate-method baranyi` are identical, and
+every one of the 36 fitted monoculture curves of the three studies this was diagnosed on gives the same
+rate, lag and R2, with the same 5 refused. The 11-04 figures above were taken against 0.5.0, and the same
+invocation now yields 13 arcs where it yielded 24, so they describe that day and not the one since. The
+condition is still reached: on three of those curves the damped system still goes singular, and the fix is
+what lets the loop recover instead of running out of attempts. Why no real fit moves today was not chased.
+
+Test it on a synthetic curve that IS the model with no lag (`test_baranyi_recovers_the_rate_of_a_curve_with_no_lag`):
 the exact answer is known, and real curves cannot enter the repository. Open, for a human (#298): foodnet's
 decision 35 (no rate when the best fit lies past the guard, a `guard_limited` flag at 90% of it, r2 and
 rss reported) is not adopted here. After this fix, the two study 2 curves whose best fit lies past the
