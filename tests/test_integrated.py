@@ -125,6 +125,53 @@ def test_a_curve_that_starts_at_zero_or_never_rises_gives_no_fit():
     assert fit["coefficients"] == {} and "no positive" in fit["reason"]
 
 
+def test_a_run_in_another_organism_s_spent_medium_is_not_collected_as_a_monoculture():
+    """Karoline authorized this on 2027-01-01, "Build it" (#365).
+
+    A recipient grown in a donor's cell-free supernatant is one strain in the vessel, so this form
+    collected it as a monoculture of that organism, and stage 1 would fit the organism's own rate and
+    self-limitation from curves measured in what something else left behind. `derive.monoculture_rates`
+    has refused exactly that since #358; this form has its own reading and did not.
+
+    mGrowthDB holds no spent-medium study with per-strain series, so the curve here is synthetic. That is
+    the point: the guard does not wait for such a study to arrive. Measured live on 2027-01-01, the three
+    studies whose runs this reader understands hold 267 single-strain spent-medium runs between them and
+    not one with a usable per-strain series, so nothing published moves.
+
+    What the gap cost was silence. On a study holding only such a run this form returned no record AND no
+    skipped entry, where the replicate comparison names the run and says why.
+    """
+    from test_growth_rates import _client, _mono
+
+    from grownet.derive import SPENT_NOT_MONOCULTURE, monoculture_rates
+    from grownet.integrated import IntegratedDeriver
+    mono = _simulate([0.4], [[-4.0e-10]], [1.0e7])
+    client = _client({(1, "A"): [(t, row[0], None) for t, row in zip(*mono, strict=True)]})
+    run = _mono("E1", "A", [(1, "r1")])
+    run["description"] = ("A was cultured in carbon-free mZMB and cell-free supernatant of B grown on "
+                          "lactose (ratio 1:1).")
+
+    records, skipped = IntegratedDeriver(client=client).derive({"id": "S1"}, [run])
+    assert records == []
+    # the organism, then the experiment as a reader can look it up, and the reason, spelled out here
+    # rather than read off the module so the assertion is not its own subject
+    assert skipped == [("A [A alone]", "grown in another organism's spent medium, so not a monoculture "
+                        "of its own: no growth rate and no carrying capacity from it")]
+
+    # THE SAME run through the replicate comparison's reading, which refused it first: same label, same
+    # reason, so the two cannot drift apart. Either side writing its own wording fails this.
+    _, refused = monoculture_rates(client, [run])
+    assert refused == skipped
+    assert [why for _, why in skipped] == [SPENT_NOT_MONOCULTURE]
+
+    # a single-strain run that is NOT in a spent medium is still collected, so the guard is the donor
+    # phrase and not the member count
+    plain = _mono("E2", "A", [(1, "r1")])
+    plain["description"] = "A was cultured in mZMB with 2% (w/v) lactose."
+    _, other = IntegratedDeriver(client=client).derive({"id": "S1"}, [plain])
+    assert SPENT_NOT_MONOCULTURE not in [why for _, why in other]
+
+
 # ---- the Deriver ------------------------------------------------------------------------------------
 
 def test_the_deriver_emits_arcs_whose_strength_is_the_effect_at_the_measured_abundance():
