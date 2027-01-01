@@ -15,6 +15,182 @@ Rules for this file:
 
 ## Current state
 
+- 2026-12-20: **a stated carbon source now tells two media apart** (#355, the first task of the
+  spent-medium feature #354). `media.alterations` could not read a concentration written as "2% (w/v)
+  lactose", or the same form after a plus sign, because a compound may not begin with a bracket: the five
+  carbon sources of SMGDB00000024 keyed as one medium and SMGDB00000023's polymeric and digested alginate
+  were not told apart. It also read a trailing "with 4 replicates" as part of the compound, which made one
+  medium into two in the same study. A cell-free supernatant is now a medium named by the donor and the
+  carbon source it was made on, read from "supernatant of <organism> grown on <sugar>" and never from
+  "grown on" alone, which SMGDB00000014 uses of an organism and its own medium.
+  **What this moves.** Measured live on 2026-12-20 over all 1332 experiments: 24 media by name, 178 by the
+  rule before, 197 after, the difference being SMGDB00000024 going from 2 media to 20. The published All
+  network does not change at all: derived live before and after, 35 nodes and 314 arcs both times, no arc
+  gained, lost or altered in any field, because the two studies this touches contribute no arcs yet. So the
+  medium rule is ready for the spent-medium arcs and nothing else had to be renegotiated.
+  **What is next.** #356 reads the design (donor, recipient, sugar, collection time) and resolves the
+  donor's name to a taxon; the medium key deliberately keeps the donor's name as the study wrote it. The
+  arcs themselves wait on #357 (culture-level OD for a ratio only) and #358.
+  **One thing to know when reading keys.** SMGDB00000024 states the amount for its oligosaccharides but
+  not for lactose, so one donor's tokens read "grown on 1% lacto-n-tetraose" and "grown on lactose". That
+  is the study's own wording; it separates the sugars correctly, and the pairing of a spent medium with its
+  control is #358's job, not the key's.
+
+- 2026-12-20: **the live check allows a missing `partner_abundance` on curves too sparse for a rate window,
+  and only after reading them back.** SMGDB00000032 (OMM12 pairs, qPCR at 0, 24, 48 and 72 h, one replicate
+  each) arrived on 2026-12-17, and from 2026-12-18 the daily live check failed on its 40 quantified arcs.
+  The partner abundance is the partner's mean over the target's easylinear window, which needs window + 1
+  positive points, so these arcs cannot have one; the derivation says so in its notes, and the published
+  file cannot. `live_check.sparse_arcs` therefore reads each such arc's experiments from mGrowthDB and
+  allows the gap only when the target has too few positive points in every co-culture replicate; an arc
+  whose curves cannot be read stays a violation and says so. Only easylinear is known there, so under
+  another rate method nothing is allowed. No method change: Karoline chose this over taking the partner's
+  level over the whole course. Still open, hers to decide: whether single-replicate arcs (91 of All's
+  236 since that study) belong in the default network, and the inoculum's share of the area under the
+  curve (65 of 220 replicated arcs in the 2026-12-18 report started more than 3-fold apart).
+- 2026-11-14: **the README's "where it settles" follows `settled`, not the sign of the full solution.**
+  It used the full solution whenever no entry was at or below zero, but a positive interior can be
+  unstable: three organisms with A / (r / K) = [[-1, -1.68, -0.8], [-0.44, -1, -1.58], [-2.49,
+  -1.03, -1]] settle with B alone (miaSim from 1% beside the interior ends at B 1e9), and the check
+  said so while the README did not. It now defers to `settled` whenever that state loses anyone, and judges
+  the full solution's own stability before calling it stable or not (past the 12-organism limit the search
+  says nothing about it). **Stability is now judged from eigenvalues** (`steady._eigenvalues`, EISPACK's
+  balanc, elmhes and hqr in plain Python, `_stable`; balancing matters, since diag(x) A is graded and
+  without it 20 of 6000 near-edge verdicts differed from R's): the Routh-Hurwitz test on the Faddeev-LeVerrier polynomial
+  judged 23 of 3000 random package-scale states wrongly against R's eigen() where abundances spanned many
+  orders, with condition numbers in the hundreds, so the conditioning gate never saw them; one of them
+  turned a bistable system into a confident single prediction. The routine matches R's eigenvalues to
+  6.3e-15 on 2000 random matrices of 1 to 12 rows (balanced). The check refuses an organism with no growth rate, as
+  the README does, instead of taking r = 0. Left as they are, and Low: states exactly on the edge between
+  S and S plus k, where the two relative tolerances use different scales, can be found twice or not at all.
+- 2026-11-14 (#341): **the matrix image is `matrix_image.py`, and its gLV hover reads `block["behind"]`.**
+  `adjacency_cells` takes each cell's value from `matrix.cells`, so the image and the CSV cannot
+  disagree, and names every arc of the pair. For the gLV image, `_pair_values` now keeps the arcs whose
+  numbers entered a cell (`edges`, per unit), and `coefficients` puts them in each block as `behind`,
+  so a hover names exactly the arcs of the cell's own abundance unit, not every arc of the pair. The
+  payload and the CSV copy named keys, so neither carries `behind`. **The hover is a box inside the
+  SVG**, beside its cell: every box is drawn after every cell (so no cell covers it) and hidden until its
+  cell is hovered, by one `svg:has(#c:hover) #t` rule per cell inside the SVG, so it needs no script, the
+  page stays free of JavaScript, and the downloaded file keeps it. A panel under the legend was tried and
+  was off screen for a third of the All network's cells. `brand._LITERAL` holds `svg`, since the prose
+  filter put markup inside a `<text>` and closed the image early. The gLV diagonal's hover follows
+  `derivation_of`: the integrated form fits the diagonal and implies K, the opposite of -r/K. A `<title>` alone was the first build and failed in use (Karoline: "the hover does not
+  work"): the app's browser pane, like some others, never draws the native tooltip. The `<title>` stays
+  for screen readers. A PNG was declined for now (Karoline: "SVG only for now"): the standard library cannot
+  draw its text.
+- 2026-11-14 (#329, and #330's last paragraph): **CI runs once per branch, and the suite leaves the tree
+  as it found it on Windows.** In `ci.yml`, a `push` run on a branch other than `main` first asks the API
+  whether the branch has an open pull request in this repository that GitHub will test (the `duplicate`
+  job): matched on the exact branch with the name passed as a query parameter, since `#`, `&` or `+` in
+  a raw URL changed the filter and an empty one matched every pull request, and only when every such
+  pull request has `mergeable` true, since GitHub runs no `pull_request` workflow on one with a conflict.
+  Only an answer about the pushed commit counts (`head.sha == GITHUB_SHA`, still open). Then every job is
+  skipped and the pull request's run tests the commit merged into its base. GitHub reports a skipped job
+  as success; a skipped push run cannot satisfy a required check only because the skipped matrix job
+  reports as plain `test` while the ruleset requires the expanded names, so **no job without a matrix may
+  be made a required check**. Tags never ask. Every doubt runs the jobs: no
+  answer, an error (`gh api` writes its error JSON to stdout, so `$(...) || echo 0` never gave 0), or
+  `mergeable` still null after five tries. A `concurrency` group that canceled the older copy was tried
+  first and dropped: GitHub counts a canceled required check as a failure in the pull request's status.
+  Separately, a test that edits a committed file to provoke a check puts it back with
+  `read_bytes`/`write_bytes`, never as text: text mode on Windows writes `\r\n`, which is how
+  `schema/format_fields.json` came back 419 lines different after every run there. `.gitattributes` checks JSON
+  out with LF everywhere, so a Windows checkout matches the committed bytes and the test's byte check can
+  fail on the Windows CI leg (with `autocrlf` the file was CRLF there already and the round trip hid it).
+- 2026-11-14: **the integrated form cites Kloppers & Greeff 2013 and Dattner & Klaassen 2015**, in the help,
+  the README and `integrated.py`'s docstring, because Karoline supplied both PDFs and asked for exactly those
+  two. She read their abstracts; her agent read their full text. Do not write that a human read a paper
+  because they supplied it: that is how this entry, the docstring, a test and METHOD_NOTES first came to
+  say she had read both in full. Do not add Himmelblau, Jones & Bischoff 1967 (the chemical engineering
+  origin Dattner and Klaassen cite) unless someone has read it: she could not obtain it. What each supports and where grownet departs
+  (cumulative rows against their intervals; raw points and a fixed x(0) against their smoothed states and
+  estimated x(0)) is in the docstring and in docs/METHOD_NOTES.md, "What the integrated form cites".
+- 2026-11-13: **where a gLV package settles is `steady.settled`, not the solution with everyone present.**
+  The check and the README solved `A x = -(r - D)` with all organisms and called every negative entry washed
+  out. Study 7's package (BT, BH, RI) at D 0.04 puts BH and RI below zero there, while the system settles,
+  stably, at BT 3.75e8 and RI 7.21e8 with only BH lost; a deterministic miaSim run from study 5's A8
+  inoculum reaches the same state. `settled` tries every sub-community (2^n, capped at
+  `MAX_SETTLED` = 12): positive on its own system, no outsider with a positive rate there, and stable
+  (every eigenvalue of `diag(x) A_SS` with a negative real part; see 2026-11-14 for how it is computed). One such state is the
+  prediction; two (bistability), none, or a candidate whose `A_SS` is too ill-conditioned to judge are
+  said and the chemostat is not scored. Conditioning is checked per candidate, before stability, because
+  the eigenvalues of an ill-conditioned `A_SS` carry fewer digits than the verdict needs; and one relative tolerance (`SETTLED_TOLERANCE`) covers both boundaries, so an edge
+  state is found once (Craig's agent's review). A "none" says only that no sub-community passed, never
+  that the system oscillates or diverges, which the search does not establish. The full solution survives only as supporting text and in the payload's `equilibrium` and
+  `not_above_zero`, whose meaning did not change, so the format id did not move. Adding the settled state to
+  the payload would be a format change and is not done. A side effect worth knowing: test fixtures with
+  mutual facilitation stronger than self-limitation used to be scored (with negative predictions) and now
+  are not, because they have no bounded state.
+- 2026-11-08 (#275, instance in #333): **a guard that fails closed still needs to know how many times to
+  look.** The daily All publish refuses when it cannot read the artifact it would replace, because a read
+  that does not succeed means "cannot tell whether this run collapsed" and not "there is nothing to
+  compare with". That part is right. What was missing is that the guard read once, so a single HTTP 504
+  from the CDN that serves the release asset refused the whole day's publish (run 42471472131), and a
+  re-run with nothing changed went green: the answer had cleared by itself.
+  **The rule to carry forward:** failing closed sets what a guard decides, and it says nothing about how
+  hard the guard tried to find out. For a condition the code's own message calls transient ("run the
+  workflow again"), one observation is the defect even when the verdict on that observation is correct.
+  Ask of any fail-closed check how many times it looks before it refuses, and whether its cost of a false
+  refusal is paid by someone who is not in the room: here it was every installed copy, which derives All
+  live from mGrowthDB once the published file ages out, 36 hours on this version and a day on 0.3.x and
+  0.4.x.
+  **What keeps it narrow**, and what the test arms are: only an answer that waiting fixes is read again.
+  A 404 is the first run; a code that waiting does not fix answers on the first read; a body that parses
+  and is not a network is a format defect and not a network one. A retry that cannot tell those apart
+  would turn a 403 into four 403s and a daily job into a slower daily job, and would hide a format defect
+  behind a delay.
+  **And naming the exception class is half the work, which the first version of this got wrong**
+  (Karoline's agent, reviewing, who reproduced it against a local socket that promised 100 bytes and
+  sent 10). It retried `JSONDecodeError` on the reasoning that a body cut short reaches the parser as
+  short bytes. That is only the form without a `Content-Length`, chunked or close-delimited. When the
+  server sends a length, `read()` notices the shortfall itself and raises `http.client.IncompleteRead`,
+  which derives from `HTTPException` and **not** from `OSError`, so it fell through to the blanket
+  clause and refused on the first read: the one transient case the retry exists for, and a release asset
+  from the CDN normally carries a length. The rule to carry forward is that a retry is only as narrow as
+  the class it names, and that the class a failure actually arrives in is worth reproducing rather than
+  reasoning about. `HTTPException` itself was offered and declined: it would also retry a malformed
+  status line or headers, which is a broken response rather than a short one.
+  **And it was the THIRD form, not the second, and the `Content-Length` is what sorts them** (same
+  reviewer, after approving, findings 2 and 3; each reproduced here against the shipping code before
+  anything changed). `all_network.json` is written with `ensure_ascii=False`, so a body can carry
+  multi-byte characters, and one cut INSIDE a character reaches `decode` rather than `json.loads` and
+  raises `UnicodeDecodeError`, which derives from `ValueError` and so was not retried either: one read,
+  no wait, while this entry and the changelog both said both forms of a short body were read again. The
+  other direction is the same question answered the other way: a parse failure is a short read ONLY
+  where no length was sent, because where one was sent a short body makes `read()` raise
+  `IncompleteRead` instead, so a parse failure WITH a length means the body arrived whole and is not the
+  artifact. A complete HTML error page was read four times over fourteen seconds and refused anyway, and
+  so was a certificate that will never verify, which arrives as `URLError` and so as `OSError`.
+  **The rule to carry forward:** a retry's narrowness is a property of the DISCRIMINATOR it has, not of
+  the class list alone. Until there was a length to test, "short body" and "wrong body" were the same
+  exception and no list of classes could separate them.
+  **And the tests guarded less than their docstrings said**, which is the half worth keeping. Four
+  changes left the file at 26 passed: `BACKOFF = 1.0`, `READS = 10`, a linear `sleep(BACKOFF * read)`,
+  and `WAITS_OUT` shrunk to two codes. Three things hid them. The oracle was the SUBJECT: the assertion
+  read `waited == [publish_all.BACKOFF, publish_all.BACKOFF ** 2]`, so changing the constant changed
+  what was expected as well as what happened. The happy paths succeed on the third read and so take only
+  two waits, and 2*1 and 2*2 equal 2**1 and 2**2, so linear and exponential are indistinguishable until
+  the third wait, which only the all-fail path reaches. And one code of seven was ever driven. All three
+  are closed: literals instead of constants, the schedule pinned on the all-fail path, every member of
+  `WAITS_OUT` driven, and the set's own membership asserted so it cannot shrink unnoticed. All seven
+  mutations, the four above and one per new clause, were run and every one now fails.
+
+- 2026-11-06: **a union merge can put back text a branch had correctly deleted, and the squash hides
+  it.** `docs/METHOD_NOTES.md` carried the pre-re-derivation validation section under a second
+  `## Open decisions` heading for two merges, with the superseded coverage of 93% standing against the
+  live 85% to 94% in the same file. The branch of #321 was clean: one heading, and only the re-derived
+  table. `main` still held the original from #320. A merge of `main` into that branch resolved the hunk
+  as a union, so the result had both tables and both headings, and the squash's diff against `main`
+  could not show the deletion, because `main` still held the copy being deleted. Two paragraphs in this
+  file were finished twice by the same mechanism, one of them saying strain ids survive only on arcs six
+  lines under the text saying a genus node lists them in `merged_nodes`. **If you re-derive numbers in a
+  branch while `main` holds the old ones, read the merge rather than the squash: counting a section's
+  headings is the cheapest test, and no check in this repository catches a duplicated heading or a
+  stranded block.** One thing went with the stale block and is not replaced: the worked example under
+  the coverage bullet, naming which coefficient was worst. Its numbers came from the run the #321
+  review repudiated, so they could not be kept, and the surviving sentence stated the generalization
+  with no instance behind it. Karoline, 2026-11-14 (#331): "drop the sentence", so it is gone too; a
+  claim about which coefficients are worst comes back only with a measurement behind it.
 - 2026-10-11 (#255 item 2): **a derived quantity is collected where it is measured, not rebuilt from what
   survived.** `_widen_by_rate_selection` rebuilt its rate table from `pending`, the arcs that became
   records, keyed by `id(got)`. Both are wrong for the quantity: the spread is how much stage 1 moves when
@@ -758,6 +934,17 @@ NCBI's brackets kept, so [Clostridium] is not Clostridium), shared by the genus 
 genus query, so they cannot disagree. `derive.merge_genus` runs after `merge_parallel` in
 `output_meta`. `gui.support_level` decides species or strain pairs. `SpeciesIndex.studies` lists every study
 the crawl found, which All derives. Names decide the genus: Phocaeicola (former Bacteroides) stays apart.
+
+**All has no button since 2026-11-04 (#300).** The page's handler runs All whenever the species box is
+empty (whitespace counts as empty), so the second box and Exclude these studies narrow it as they always
+did, and both boxes empty is the whole of mGrowthDB. Whether that reads the published network is still
+`run_query`'s call through `published.usable`, so a changed setting derives live with no logic in the
+handler. "Type at least one species" is gone with it. On the command line `--all` stays, and
+`--conditions` without `--species` or a study sets `all_studies` (only with `--live`, so `--fixture`
+keeps its own message). Two traps met building it: the page re-renders the form under every result, so
+hint text saying "all of mGrowthDB" trips the narrowed-All test's whole-page guard (the hint says "the
+whole of mGrowthDB"); and the test double's experiments carry no `studyId`, so a study id in the second
+box matches nothing in it unless the test adds one (`tests/test_help.py` does).
 ## Release (2026-09-27)
 
 Karoline's answers on the first release, in her words: the rename "Wait for #79 first"; version
@@ -842,9 +1029,6 @@ an arc (`members` in `merge_genus`), sorted. A drop-out member on no arc is name
 `community`, and the help's "What a merged node carries" says so. `live_check` flags a genus node with an
 empty `merged_nodes` and an arc with an empty `technique`. A merged arc's `technique` is sorted, as
 `techniques_of` sorts a single arc's.
-2026-11-06) taxon_id_refused onto the arc, and `records_to_network` builds the genus node from those; a
-side field it does not reset reaches the genus node from the first strain's arc. Strain ids survive only on
-arcs (`merged_pairs` by name, `community` by id), which the help's "What a merged node carries" says.
 
 ## Reading only what a search needs (2026-09-27)
 
@@ -953,7 +1137,20 @@ with a result is `render_form(..., below=...)`, so the result sits under the set
 `details` holding `report.report_text`, also served at `/report.txt`. `tests/test_interface.py` quotes
 Karoline's words for these and checks each through the running server; see AGENTS.md before changing it.
 
+Setting values on the page go through `report._value`, the report's own formatter (on/off, none, the
+second box's lines joined by "; "), so the page and the report cannot word one setting two ways
+(2026-11-06). A merged arc's strength cell carries `_merged_note`: "N merged arcs: median, range a to b".
+
+Only Find interactions starts a job. Example and gLV example fill the page and wait (`render_form` with a
+message); gLV example ran its search itself until 2026-11-06, when Karoline asked for it to work like
+Example. Its test submits the filled form the way a browser does (`tests/test_gui.py::_form_fields`).
+
 ## Help page
+
+`render_help` sets every genus and species name in italics on the way out (`_italicize_taxa`, from
+`TAXA` and `EPITHETS`), skipping code, commands and text already in italics, because much of the help's
+text sits in tables that escape it and so cannot carry markup (2026-11-06). The test names every genus the
+page offers as an example, so a new organism in the help needs its genus or epithet added there.
 
 `src/crossfeed/help.py` holds the help page as data keyed by the code's own names (#78):
 `SETTINGS` by `gui.DEFAULTS` key, `EDGE_ATTRIBUTES` and `NODE_ATTRIBUTES` by model field, `CLI_ONLY` for
@@ -1172,9 +1369,10 @@ and the README: that is the one mistake this style can make.
   switch (`button.switch` with a track and a knob in `brand.CSS`), green when on and white when off, with
   `aria-pressed` for anyone who cannot see it. It stays a submit button, so the page keeps its no-JavaScript
   rule: the server re-renders the switch the other way.
-- **The gLV payload is `grownet.glv/v2`** since 0.5.0 (Karoline, 2026-10-14, Q4): new fields and a
-  narrower `matrices[].media` moved it; `PREVIOUS_GLV_FORMATS` and R's `GLV_FORMATS` keep v1 and v0
-  readable. A further field or change of meaning moves it again.
+- **The gLV payload is `grownet.glv/v3`** since 0.6.0 (Karoline, 2026-11-06: "yes to the dilution
+  column": each rate's `dilution`); it was v2 since 0.5.0 (2026-10-14, Q4: new fields and a narrower
+  `matrices[].media`). `PREVIOUS_GLV_FORMATS` and R's `GLV_FORMATS` keep v2, v1 and v0 readable. A further
+  field or change of meaning moves it again. `growth_rates.csv` columns are only ever appended.
 - `matrix.media(net)` is every arc's media (the payload's `caveats.media`); the gLV README and the R printout
   describe the media matrix by matrix (`matrix._media_lines`, R `print_media`), from each matrix's `media`
   (its cells') and `cells_with_unrecorded_medium` (cells with an arc recording no medium), with
@@ -1226,6 +1424,16 @@ and the README: that is the one mistake this style can make.
   here, since nothing calls `set_tunnel`). Read the installed source of what you override, copy the rest
   of it, and state in the docstring which single thing differs.
 
+## Starting densities on every arc (#297, 2026-11-06)
+
+`derive.start_note` wraps `integrated.starting_densities` (the median first value of each side, never
+matched on, #172) and the replicate form now writes it on biculture arcs (co-culture against the target's
+monocultures) and drop-out arcs (full community against the community without R), in the integrated form's
+wording. A side with no positive first value, or sides in different units, gives a note saying so
+(silence read as "the densities matched"). Live: every one of the 190 drop-out arcs of All
+(with absences) carries it; 32 of 33 bicultures.
+
+
 ## gLV from the steady states of sub-communities (#310, 2026-11-06)
 
 `grownet.subcommunity` is the estimator of the third derivation Karoline asked for (EPICS, generalized to
@@ -1261,6 +1469,3 @@ the coefficient from their difference over x like any fitted arc; `FITTED_METRIC
 `model_assumptions(derivation)`. A row with no scale has no `metric_with`, gives no cell, and is named
 (`its row is in units of ... r_i - D`). `gui.STEADY_CHECK_CIRCULAR` replaces the steady-state check under
 this derivation. Checked in the R package: the payload loads, `solve(A, -r)` is the observed pair.
-chosen and `glv_mode_on` accepts it. The gLV package from it (matrix.py, which branches on
-"integrated"/"replicate" in many places) is a separate task.
-`derive.media_identity` instead, as the rest of the tool does.

@@ -19,6 +19,24 @@ Every fit reports its condition number and its R2 against the interaction-free n
 not identified is named rather
 than published as a number.
 
+What it cites, and how far (Karoline, 2026-11-14: "please cite the 2 articles where you've seen the pdf,
+also in the help"; she read their abstracts, and her agent read their full text before citing):
+
+  * Kloppers PH, Greeff JC (2013), Applied Mathematics and Computation 224:817-825,
+    doi:10.1016/j.amc.2013.08.093. Their "Log Integral method" is this equation, fitted without an
+    intercept by least squares, for LV in general. Their rows are consecutive sampling intervals; ours
+    are cumulative from the first fitted point. Their worked example (market shares summing to 1) is not
+    identified: its design is conditioned at about 1000, 1e6 on the normal equations, which
+    `MAX_CONDITION` here refuses, and that is why their three fits disagree.
+  * Dattner I, Klaassen CAJ (2015), Electronic Journal of Statistics 9:1939-1973, doi:10.1214/15-EJS1053.
+    The cumulative integral estimator for ODEs linear in their parameters, with an identifiability
+    condition and sqrt(n) consistency. Their estimator smooths or averages the states before integrating
+    and estimates the initial value; this module integrates raw replicate points by the trapezoid rule
+    and holds ln x(0) at the first fitted point (the free constant was measured and declined, see
+    docs/METHOD_NOTES.md), so their rate is not claimed for these estimates. They work on x, not ln x;
+    the log form is covered by the change of variable u = ln x, u' = r + A exp(u), still linear in the
+    parameters.
+
 Standard library only: the normal equations of a design this small are solved by Gaussian elimination.
 """
 from __future__ import annotations
@@ -631,9 +649,12 @@ def two_stage(target: str, monocultures: list, cocultures: list, organisms: list
     partners = [name for name in organisms if name != target]
     # Stage 1 gives one (r, A_ii) per monoculture replicate, and stage 2 used to treat their median as
     # exact, so a partner coefficient carried no uncertainty at all and an error in stage 1 reached it
-    # unannounced. Both are fixed by fitting stage 2 once per co-culture replicate and once per
-    # leave-one-out of the monoculture replicates: the spread over that set carries the co-culture
-    # replicate spread and stage 1's together, and the median over it is the estimate (2026-10-06).
+    # unannounced (2026-10-06). Stage 2 is now fitted once per co-culture replicate at stage 1's
+    # estimate, the median over those replicates is the coefficient, and each replicate's exact
+    # derivative with respect to (r, A_ii) is kept. Stage 1's own error comes from resampling its
+    # monoculture replicates (`_stage_one_draws`: a bootstrap of the median, or a delete-one jackknife of
+    # the pooled regression), and `_arc_statistics` adds the two parts. This said "once per leave-one-out
+    # of the monoculture replicates" until 2026-11-18, the method #142 item 3 replaced for the median.
     draws = _stage_one_draws(target, rates, selfs, usable, pooled_only, max_condition)
 
     per_replicate: list = []          # one {partner: value} per co-culture replicate, at (rate, own)
@@ -819,10 +840,15 @@ def fitted_rates(records: list, method: str = METRIC) -> dict:
     # with the most scaled rows (an organism's row in one study at one D, however many partners it has: it
     # counted arcs, found in a third review) is the package's, the lowest on a tie; the others are named,
     # and an organism fitted only at another D is named with that reason. The other derivations record
-    # none, so this never fires for them.
+    # none, so this never fires for them. A row pooled across studies counts once in each study it rests
+    # on: that is the count's own unit, an organism's row in one study at one D, and it gives the count the
+    # same rows fitted apart give, so pooling does not move the package's dilution rate; a row that exists
+    # only pooled counts the same way, for each study whose runs it rests on (raised in review of the
+    # pooling, when a pooled row counted once).
     by_dilution: dict = {}
-    for d in {(r.get("target"), r.get("study_id"), r["fitted_rate_dilution"]) for r in records
-              if r.get("fitted_rate") is not None and r.get("fitted_rate_dilution") is not None}:
+    for d in {(r.get("target"), s, r["fitted_rate_dilution"]) for r in records
+              if r.get("fitted_rate") is not None and r.get("fitted_rate_dilution") is not None
+              for s in ([st.get("id", "") for st in r.get("studies") or []] or [r.get("study_id")])}:
         by_dilution[d[2]] = by_dilution.get(d[2], 0) + 1
     package_dilution = (min(by_dilution, key=lambda d: (-by_dilution[d], d)) if by_dilution else None)
     seen_rows: set = set()
@@ -838,7 +864,9 @@ def fitted_rates(records: list, method: str = METRIC) -> dict:
             # keyed by study, dilution rate, medium, and the unit and technique of its own term: two fits that
             # differ in those are two rows, and the capacity rule chooses between them (dropping the unit kept
             # the first one read, found in a sixth review)
-            row = (nid, record.get("study_id", ""), record.get("fitted_rate_dilution"), record.get("medium", ""),
+            # a fit pooled across studies is one row, whichever study each of its arcs names
+            row = (nid, record.get("fitted_group") or record.get("study_id", ""), record.get("fitted_rate_dilution"),
+                   record.get("medium", ""),
                    record.get("fitted_self_unit", ""), record.get("fitted_self_technique", ""))
             if row in seen_rows:
                 continue
@@ -1175,9 +1203,12 @@ class IntegratedDeriver:
         "change any of these results (see docs/METHOD_NOTES.md in the grownet repository)."
     )
 
+    applies_selection = True
+
     def __init__(self, client=None, spike_factor: float = None, max_condition: float = MAX_CONDITION,
-                 include_non_batch: bool = False, **_ignored):
+                 include_non_batch: bool = False, selection=None, **_ignored):
         self.client = client
+        self.selection = selection
         self.spike_factor = spike_factor
         self.max_condition = max_condition
         self.include_non_batch = include_non_batch
@@ -1198,6 +1229,7 @@ class IntegratedDeriver:
             cultivation,
             media_identity,
             run_group,
+            select_experiments,
             strain_identities,
             techniques_of,
             why_no_monoculture,
@@ -1219,6 +1251,10 @@ class IntegratedDeriver:
         # Collected here, where the fit happens, so it is what the run did rather than what survived.
         rates_by_set: dict = {}
         identities = strain_identities(exps, [])
+        # the second box, after the identities, which are read from every experiment of the study as the
+        # comparison reads them; the monocultures a kept co-culture is compared against come along, which
+        # is also what stage 1 fits its rates from
+        exps = select_experiments(exps, self.selection, skipped, study_id=study.get("id"))
         # the replicates of every experiment, split into monocultures of one organism and communities
         monocultures: dict = {}
         communities = []
@@ -1260,7 +1296,7 @@ class IntegratedDeriver:
                 skipped.append((exp.get("name") or _exp_id(exp),
                                 f"{len(members)} members: the integrated form can fit a row from a whole "
                                 "community, which is a new kind of evidence and needs a decision first "
-                                "(see the open decisions in docs/METHOD_NOTES.md)"))
+                                "(see the open decisions in docs/METHOD_NOTES.md in the grownet repository)"))
 
         study_id = study.get("id")
         # `name` is what mGrowthDB calls the study's title; it has no `citation` key and never had, so
@@ -1465,9 +1501,10 @@ class IntegratedDeriver:
                         "q_value": None, "significance": None,
                         "effect_over_sd": (None if (sd is None or not sd or strength is None)
                                            else round(abs(strength) / sd, 4)),
-                        # the coefficient's own spread, in the coefficient's units: over co-culture
-                        # replicates and over leave-one-out of the monoculture replicates together, with
-                        # the part that comes from the monoculture stage alone beside it
+                        # the coefficient's own spread, in the coefficient's units, as two separate
+                        # parts: `coefficient_sd` over the co-culture replicates at stage 1's estimate,
+                        # and `coefficient_sd_from_rate_stage` from resampling the monoculture stage
+                        # (how it was resampled is `rate_stage_method`)
                         "coefficient_sd": stats_here["coefficient_sd"],
                         "coefficient_n": n_reps,
                         "coefficient_sd_from_rate_stage": stats_here["coefficient_sd_from_rate_stage"],

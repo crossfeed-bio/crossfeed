@@ -383,6 +383,27 @@ and `Ct+Ms` in SMGDB00000013 and `LB+STneg` in SMGDB00000006. With them on, thos
 and 3 media that do not exist, and a co-culture would never match its own monocultures. With the
 description patterns alone they are one medium each and every real split survives.
 
+**The carbon source is part of the medium** (2026-12-20, #355, for the spent-medium feature #354). Two
+phrasings kept a stated carbon source out of the key. A concentration written as "2% (w/v) lactose" or
+"+ 0.1% (w/v) polymeric alginate" stopped the rule, because a compound may not begin with a bracket, so
+SMGDB00000024's five carbon sources were one medium and SMGDB00000023's polymeric and digested alginate
+were not told apart. A description ending "with 4 replicates" was read as part of the compound, so one
+study wrote one medium two ways ("+0.1% digested alginate with 4 replicates" and "+0.1% digested
+alginate"). Both are now read as what they say. Karoline asked for the first on 2026-12-20: "if you can,
+please pair on the sugar, so derive arcs specific for each medium (with its specific carbon source)".
+
+A spent medium is read as what the donor left, from "cell-free supernatant of <organism> grown on <sugar>",
+and the token names the donor and that sugar: two donors' supernatants are two media, and so are one
+donor's supernatants of two sugars. It is anchored on "supernatant of" and never on "grown on" alone, which
+SMGDB00000014 uses of an organism and its medium ("At monoculture grown on a minimal medium with 0.1%
+linoleic acid"). Resolving the donor's name to a taxon is the design reader's job (#356), not the medium's.
+
+Measured live on 2026-12-20, over all 1332 experiments mGrowthDB now holds: the names alone give **24**
+media, the rule before this change gives **178** and with it **197**. The 19 are SMGDB00000024, which goes
+from 2 media to 20: five carbon sources and fifteen supernatants, three donors on five sugars. Nothing in
+the published All network moves, because the two studies this changes contribute no arcs today: derived
+live before and after, both give 35 nodes and 314 arcs, with no arc gained, lost or changed in any field.
+
 ## 9. Drop-out (leave-one-out) communities
 
 Deletion designs grow a community with one member removed and read the effect on the rest. They carry
@@ -631,6 +652,37 @@ honest note on method: the first comparison of R2 between the two variants was i
 predictor that scores a fit omitted the fitted constant, so the intercept's fits were scored without the
 parameter they had. No R2 comparison is quoted above for that reason.
 
+### What the integrated form cites (2026-11-14)
+
+Karoline: "please cite the 2 articles where you've seen the pdf, also in the help". Karoline read the
+abstracts of both; her agent read the full text of both (every page of the PDFs she supplied, as text,
+not the figures). So what follows about their content beyond the abstracts rests on the agent's reading
+alone. The first version of this entry said both were read in full by both, which was the agent's
+assumption from her supplying the PDFs, and wrong (corrected 2026-11-14).
+
+- **Kloppers PH, Greeff JC (2013)**, *Applied Mathematics and Computation* 224: 817-825,
+  doi:10.1016/j.amc.2013.08.093. Their Log Integral method (section 4) divides the LV equation by x,
+  integrates, applies the trapezoid rule and fits by least squares without an intercept, one equation per
+  species: the equation grownet fits. Their rows are consecutive sampling intervals, grownet's are
+  cumulative from the first fitted point. They report no uncertainty and no identifiability analysis, and
+  their example is not identified: the data are three market shares summing to 1 (0.99 to 1.01), so the
+  columns 1, x, y, z are nearly collinear. Computed from their Table 1, the design is conditioned at about
+  1000 with unit columns, 1e6 on the normal equations, above the 1e4 `integrated.MAX_CONDITION` refuses.
+  That is why their three methods give "completely different estimates" that fit equally well.
+- **Dattner I, Klaassen CAJ (2015)**, *Electronic Journal of Statistics* 9: 1939-1973,
+  doi:10.1214/15-EJS1053. The cumulative integral estimator `x(t) = xi + integral(g(x)) theta` for ODEs
+  linear in their parameters, an identifiability condition (Proposition 1) and sqrt(n) consistency
+  (Theorems 3 and 4). Three departures, stated in the help: they smooth (local polynomials) or average
+  repeated measures before integrating, where grownet integrates each replicate's raw points; they
+  estimate the initial value, and note that plugging in the first noisy measurement does not reach the
+  best rate (p. 1952), where grownet holds `ln x(0)` at the first fitted point (the free constant measured
+  and declined above); and they work on x, where grownet works on ln x, which their framework covers by
+  the change of variable `u = ln x`, `u' = r + A exp(u)`. Their own LV tables also show finite sample
+  bias (theta2 = 0.7 estimated near 0.55 at J = 30), so consistency is not unbiasedness on short curves.
+- **Not cited:** Himmelblau, Jones and Bischoff (1967), the direct integral method's origin in chemical
+  engineering, which Dattner and Klaassen cite; nobody on the project has read it. The two stage design
+  (monocultures first) is grownet's own and is cited to neither.
+
 ### A third derivation, from chemostat steady states of sub-communities (2026-11-06, #310)
 
 Karoline: "can we have a third inference method just for gLV mode and chemostat, off by default ... The
@@ -638,8 +690,15 @@ idea here is to parameterize the gLV from steady-state abundances of sub-communi
 2021, Nature Computational Science 1:619). Her decisions, on #310:
 
 1. **Chemostat steady states only** ("Yes on 1"): unperturbed runs, at the chemostat check's tail mean, one
-   fit per medium (by `media_identity`), abundance unit and dilution rate, within one study (every derivation
-   reads one study at a time; pooling runs across studies would be a further choice, not taken).
+   fit per medium (by `media_identity`, the strict rule, so the medium composition matches), abundance unit
+   and dilution rate, across the studies of a search: asked, Karoline answered "for the new chemostat
+   inference mode, the medium composition has to match but other than that, I don't see why not"
+   (2026-11-06). Every other derivation still reads one study at a time. Runs are pooled by identity, judged
+   within each study as every derivation judges it, so a taxon id one study gives to two strains is refused
+   there and not elsewhere. Asked how, Karoline chose "option A, but if taxon ids agree and names differ, the
+   studies can still be pooled (since a taxon name may change, as in the case of F. prausnitzii A2-165 and F.
+   duncaniae A2-165). Name conflicts within a study can be treated as before." (2026-11-11). One name that
+   is two identities in two studies is two organisms, and is named.
 2. **Every sub-community, not only leave-one-out** ("EPICS is a strict scheme on leave-one-out [...] could we
    have something more flexible that would try parameterisation on all available sub-communities?"). Each
    community gives `1 + sum_j B_ij N_j = 0` per member present, `B = A / (r_i - D)`; each row is a least
@@ -710,9 +769,7 @@ pooled into one equation (`subcommunity.pool`), numpy 2.2.6 and scipy 1.13.0:
   does (18% too narrow for three), and draws whole runs where runs were pooled, since vessels of one run are
   not independent of each other. A community read in one run has only its own vessels to draw, which share
   that run's inoculum and history, so its spread is within-run and narrower than run-to-run differences
-  would make it; the simulation draws vessels independently, so its coverage does not measure that. The
-  worst coefficients are those whose partner is scarce in every
-  community beside the organism.
+  would make it; the simulation draws vessels independently, so its coverage does not measure that.
 - Only 7 of the 12 coexist in the full community at this D, so the strict leave-one-out design determines
   nothing; the pairs are what make the model identifiable, which is Karoline's decision 2.
 - Switching the 1% wash-out rule off changes nothing for monocultures and pairs. On the design with every
@@ -722,34 +779,12 @@ pooled into one equation (`subcommunity.pool`), numpy 2.2.6 and scipy 1.13.0:
 
 ## Open decisions
 
-    uv run --no-project --with numpy --with scipy python packaging/validate_steady_state.py twelveSpeciesT4.xml
-
-Errors are on the scale of each row's own `|B_ii|`, since the published fit sets many coefficients to exactly
-0 (it was L1-regularized), where an error relative to the true value means nothing.
-
-| design | off-diagonal identified | error | signs (true not 0) |
-|---|---|---|---|
-| EPICS: monocultures, 12 leave-one-out, full (2 never settle) | 0 of 132 | | |
-| bottom-up: monocultures and 66 pairs | 126 of 132 | max 7e-14 | 96 of 96 |
-| all of the above (2 never settle) | 128 of 132 | max 0.0018 | 98 of 98 |
-| all, 3 vessels with 5% noise | 128 of 132 | median 0.022, max 3.4 | 96% |
-
-- The row scales read from the start-up are within 1.6% of the true `u - D` (median 0.7%), slightly low,
-  since self-limitation already slows the batch period; that is most of the package's error, `A = scale x B`
-  within 2% of the true `a_ij` on the `|a_ii|` scale (median 0.18%).
-- The full community, predicted by a fit made without it, is within 0.22% (18% with the noise).
-- With the noise, the bootstrap over vessels puts the true coefficient within 2 sd for 93% of them, close to
-  the nominal 95%. The worst coefficients are those whose partner is scarce in every community beside the
-  organism: PC on BT, off by 3.4 times BT's `|B_ii|`, has PC at no more than 0.007 OD beside BT (the median
-  over all coefficients is 0.23), and its spread is 1.8 times `|B_ii|`, so the arc says it is uncertain; the
-  next five worst all have their partner at 0.06 or less.
-- Only 7 of the 12 coexist in the full community at this D, so the strict leave-one-out design determines
-  nothing; the pairs are what make the model identifiable, which is Karoline's decision 2.
-- Switching the 1% wash-out rule off changes nothing here.
-
-## Open decisions
-
-- **OPEN, 2026-10-11 (#266): one format bump to `/v4`, or none.** Three things a reader who did not run
+- **Settled 2026-10-12 (#266): one format bump to `/v4`.** Karoline: "for 1-6, go with your
+  recommendations", which for this item was one bump to `grownet.interaction_network/v4` with
+  `metric_unit`, `window` and `window_unit` on the edge, and a node field `taxon_id_refused` beside
+  `taxon_id` as mGrowthDB gives it (option b). All of it shipped in `/v4`; the current format is `/v5`, which
+  adds `technique` on the edge and `merged_nodes` on the node, with `steady_state` as a new value of
+  `evidence`. The question as it was put on 2026-10-11 follows. Three things a reader who did not run
   the tool cannot establish from the file need a field the format does not have: `metric_unit`, because
   all 223 corpus arcs carry a `metric_with`/`metric_without` pair and 190 of them carry no unit field of
   any kind while the All network mixes three units (#214); `window` and `window_unit`, because the
@@ -781,7 +816,7 @@ Errors are on the scale of each row's own `|B_ii|`, since the published fit sets
   probes that answer 404**. A 404 is never cached, so those 29 are paid on every run however warm the
   cache, and they appear in neither counter the report prints: that gap is its own defect (#234). This
   said "3738 ... 54 studies, so an unchanged corpus costs the 54 study records and nothing else", from a
-  corpus of 54 studies; mGrowthDB holds 25 today, and the 54 that remain are a coincidence of two
+  corpus of 54 studies; mGrowthDB held 25 on 2026-10-11, and the 54 that remain are a coincidence of two
   different quantities.
   Three things are deliberate. A response whose study cannot be told is never served, since nothing can say
   whether it is current, which is why each kept file carries its study and stamp rather than an index that
@@ -1448,6 +1483,13 @@ issue it came from) instead of deciding it; a settled item moves to "Decisions" 
    fetched from mGrowthDB (there can be a short explainer next to the button)." Every study the species
    list is read from is derived, with every partner kept; the second box (media, experiments or studies,
    item 8) and Exclude these studies still apply. `derive --live --all` does the same from the command line.
+   **Since #300 it is no longer a button** (Karoline, 2026-11-04): "allow the species field to be empty
+   when the second field (media/studies) has content, so the query is automatically carried out for all
+   species in these media/studies ... perhaps the All network could be delivered when both input fields
+   are empty, unless changed advanced options necessitate a re-search", and, asked whether to remove the
+   button, "Remove it". Find interactions with the species box empty runs this search; with the second
+   box empty too it is the whole of mGrowthDB, read from the network derived once a day at the default
+   settings (item 30). `derive --live --conditions NAME` without `--species` does the same.
 
 26. **The time window of a bi-culture arc** (open; found by the audit of 2026-09-28). Curves are compared
    over the window they share, so none is extrapolated. For a drop-out arc that window is the target's own

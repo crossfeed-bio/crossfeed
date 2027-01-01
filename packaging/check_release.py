@@ -29,6 +29,21 @@ ROOT = Path(__file__).resolve().parents[1]
 STALE_DATE_DAYS = 1
 
 
+
+def next_release(help_source: str):
+    """The value of `NEXT` in help.py's source, as Python reads it: () when there is none, and a problem's
+    text when it is not a literal (so a computed NEXT is never taken for an empty one)."""
+    import ast
+    for node in ast.parse(help_source).body:
+        targets = node.targets if isinstance(node, ast.Assign) else \
+            [node.target] if isinstance(node, ast.AnnAssign) and node.value is not None else []
+        if any(isinstance(target, ast.Name) and target.id == "NEXT" for target in targets):
+            try:
+                return tuple(ast.literal_eval(node.value))
+            except ValueError:
+                return ("NEXT is not a literal the release check can read",)
+    return ()
+
 def check(tag: str, root: Path = ROOT, releasing: bool = True, today=None) -> tuple:
     """(problems, the release notes) for `tag`.
 
@@ -56,6 +71,12 @@ def check(tag: str, root: Path = ROOT, releasing: bool = True, today=None) -> tu
     dated = re.search(r"^date-released: *\"?([0-9]{4}-[0-9]{2}-[0-9]{2})\"?$", citation, re.M)
     if not dated:
         problems.append("CITATION.cff has no date-released")
+    # from here on the checks are about the release the tag names: with the tag and pyproject.toml
+    # disagreeing, the messages below named pyproject's version, an older one, and sent the reader to
+    # move the entries into the section of a release already out (found in review)
+    declared = version
+    if tag.startswith("v") and tag[1:] != version:
+        version = tag[1:]
     changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
     # RELEASING.md leaves [Unreleased] empty at a tag: an entry left there is missing from the release's
     # notes, which come from the version's section, and the tagged tree calls it unreleased (found in
@@ -119,9 +140,27 @@ def check(tag: str, root: Path = ROOT, releasing: bool = True, today=None) -> tu
                 if help_text.exists() else None
             if help_text.exists() and not listed:
                 problems.append(f"src/grownet/help.py RELEASES has no entry for {version}")
-            elif listed and listed.group(1) != heading.group(1):
+            if listed and listed.group(1) != heading.group(1):
                 problems.append(f"src/grownet/help.py RELEASES dates {version} {listed.group(1)}, CHANGELOG.md "
                                 f"says {heading.group(1)}")
+            # what the About page lists as in development belongs under the version once it is released
+            # (2026-11-06). Its own check, so a wrong RELEASES date is still reported beside it, and the
+            # value read as Python reads it: a regex on `NEXT = (` passed `NEXT: tuple = (` and `NEXT = [`
+            # (found in review)
+            if help_text.exists():
+                pending = next_release(help_text.read_text(encoding="utf-8"))
+                if pending:
+                    problems.append(f"src/grownet/help.py NEXT still lists the next release's changes: move "
+                                    f"them into RELEASES under {version} and leave NEXT = ()")
+        # the notes are the section as written, so a kind of change under two headings reads as two lists
+        # in the release (found in review: twelve `###` headings from merging eighteen branches' entries)
+        if releasing:
+            kinds = re.findall(r"(?m)^### +(.+?)\s*$", notes)
+            repeated = sorted({k for k in kinds if kinds.count(k) > 1})
+            if repeated:
+                problems.append(f"CHANGELOG.md's section for {version} has more than one "
+                                f"{', '.join('### ' + k for k in repeated)}; merge each kind of change under "
+                                "one heading")
     # The R companion is versioned separately and RELEASING.md calls r/DESCRIPTION the only signal an
     # installed R copy is out of date, so a release that forgets it ships a package that cannot tell a
     # reader to update (#142 item 10).
@@ -129,9 +168,9 @@ def check(tag: str, root: Path = ROOT, releasing: bool = True, today=None) -> tu
     r_version = re.search(r"^Version: *(.+)$", description, re.M)
     if not r_version:
         problems.append("r/DESCRIPTION has no Version")
-    elif r_version.group(1).strip() != version:
+    elif r_version.group(1).strip() != declared:
         problems.append(f"r/DESCRIPTION says Version {r_version.group(1).strip()}, pyproject.toml says "
-                        f"{version}")
+                        f"{declared}")
     # A version is a promise about content and a tag is never reused, so a tag that already names another
     # commit is a release that has happened: the check said `v0.3.0 is ready` on a tree whose v0.3.0 was
     # tagged and on PyPI (#236). The tag naming THIS commit is the release workflow itself, which runs on

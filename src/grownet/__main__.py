@@ -1,6 +1,7 @@
 """grownet command line: derive interaction networks from mGrowthDB.
 
   python -m grownet derive SMGDB00000004 --live                 # every species in one study
+  python -m grownet derive --live --all                         # the All network: every study in mGrowthDB
   python -m grownet derive --live --species "Faecalibacterium duncaniae" \
       "Blautia hydrogenotrophica" "Roseburia intestinalis"
   python -m grownet derive SMGDB00000004 --fixture records.json  # offline, from interaction records
@@ -24,8 +25,15 @@ from .mgrowthdb import MGrowthDBError, records_to_network
 from .schema import schema_json, validate_document
 
 DERIVE_EXAMPLES = """examples:
-  the gLV rows from the chemostat steady states of sub-communities (no study in mGrowthDB holds such a
-  design yet, so this says what each organism lacks):
+  the All network, every study in mGrowthDB with every partner (the page with both boxes empty; at the
+  default settings it is the network derived once a day, read in seconds):
+    grownet derive --live --all --out all.json
+
+  every species in one medium, with every partner (the page with only the second box filled):
+    grownet derive --live --conditions "Wilkins-Chalgren" --out wc_all.json
+
+  the gLV rows from the chemostat steady states of sub-communities (a study whose design determines no
+  row gives none, and the report says what each organism lacks):
     grownet derive SMGDB00000011 --live --glv-mode --derivation steady --glv chemostat_glv.zip
 
   the local page's Example, written to a file, with its report, and sent to Cytoscape:
@@ -39,14 +47,14 @@ DERIVE_EXAMPLES = """examples:
   a genus (all its species in mGrowthDB) with every partner, one node per genus:
     grownet derive --live --species Bacteroides --all-partners --merge-genera --out bacteroides.json
 
-  all of mGrowthDB (the page's All), arcs merged across studies and then to genus:
+  the All network, arcs merged across studies and then to genus:
     grownet derive --live --all --merge-arcs --merge-genera --out all_genera.json
 
   every species in one study, stricter about what counts as an interaction:
     grownet derive SMGDB00000004 --live --absence-threshold 2 --out study4.json
 
   one medium only, which is what a gLV simulation wants (the page's second box):
-    grownet derive --live --species Blautia --conditions "Wilkins-Chalgren" --out wc.json
+    grownet derive --live --species Blautia --conditions "Wilkins-Chalgren" --all-partners --out wc.json
 
   one named comparison, with the monocultures it is made against:
     grownet derive --live --species Bacteroides Roseburia --conditions EMGDB000000024 --out one_arc.json
@@ -303,6 +311,11 @@ def _derive_run(a):
     if problem:
         print(problem, file=sys.stderr)
         return 2
+    if a.live and a.conditions and not (a.species or a.study or a.all_studies):
+        # the page's species box left empty with the second box filled (#300, Karoline 2026-11-04): every
+        # species in those media or studies, which is All under --conditions. Only with --live, so that
+        # --fixture keeps its own message rather than one about a flag nobody typed
+        a.all_studies = True
     if a.species or a.all_studies:
         return _derive_species(a)
     # Flags that only the search path can act on. The help says they apply "with --species or --all" and
@@ -318,7 +331,9 @@ def _derive_run(a):
               f"{cannot_act[0]}.", file=sys.stderr)
         return 2
     if not a.study:
-        print("derive needs a study id, or --species with names (see grownet derive --help)", file=sys.stderr)
+        # every route a derive can take, the two that need no species included (found in review)
+        print("derive needs a study id, --species with names, --conditions alone (every species in those "
+              "media, experiments or studies) or --all (see grownet derive --help)", file=sys.stderr)
         return 2
     if a.deriver and not a.live:
         print("--deriver applies to --live (it derives from raw growth data); "
@@ -357,6 +372,11 @@ def _derive_run(a):
                                          include_absent=a.include_absent,
                                          # the derivation says what it tests (#142 item 5)
                                          deriver=deriver)
+            # the arcs below the threshold that the file leaves out, kept for the matrix image, which draws
+            # a pair compared and judged absent as 0, as the page does (#341). `output_meta` sets each
+            # record's status in place, so they are read after it: read before, none was absent yet, and the
+            # image drew those pairs as never compared (found in review)
+            absent_records = [] if a.include_absent else [r for r in fitted_rows if r.get("status") == "absent"]
             extra["settings"] = _settings_of(a)
         except MGrowthDBError as e:
             print(f"live fetch failed: {e}", file=sys.stderr)
@@ -396,6 +416,7 @@ def _derive_run(a):
             net.meta["errors"] = list(errors)
             net.meta["complete"] = False
     result = {"study": a.study, "entries": [], "resolved": [], "unresolved": [], "studies": [a.study],
+              "absent": records_to_network(absent_records) if a.live and absent_records else None,
               "rates": organism_rates, "client": client if a.live else None,
               "skipped": skipped, "errors": errors, "network": net, "notes": _report_notes(a, organism_rates)}
     code = _emit(a, net, skipped, extra, a.study, result)
@@ -651,6 +672,26 @@ def _emit(a, net, skipped, extra, label, result):
         print(f"wrote the gLV parameters to {a.glv}: the interaction matrix, the growth rates and a README",
               file=sys.stderr)
 
+    if a.matrix_image:
+        # the page's Matrix image (#341): the adjacency matrix to FILE and, in gLV mode, one image per matrix
+        # of fitted coefficients beside it, named as the page names its downloads. The page draws those only
+        # in gLV mode (Karoline's choice), and this wrote them whenever there were rates (found in review)
+        from . import matrix_image
+        from .matrix import CannotConvert
+        images = [(a.matrix_image, "the adjacency matrix", matrix_image.adjacency_svg(net, result.get("absent")))]
+        if organism_rates and getattr(a, "glv_mode", False):
+            stem = os.path.splitext(a.matrix_image)[0]
+            try:
+                images += [(f"{stem}_{name}", f"the gLV coefficients in {unit}", image)
+                           for unit, name, image in matrix_image.glv_svgs(net, organism_rates,
+                                                                          result.get("absent"))]
+            except CannotConvert as e:
+                print(f"no image of gLV coefficients: {e}", file=sys.stderr)
+        for path, what, image in images:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(image)
+            print(f"wrote {what} as an image to {path}", file=sys.stderr)
+
     if a.to_r and organism_rates:
         from .matrix import glv_payload
         from .rbridge import DEFAULT_PORT, RError, send
@@ -834,11 +875,13 @@ def build_parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     d = sub.add_parser(
-        "derive", help="derive an interaction network for species, or for one study",
+        "derive", help="derive an interaction network for species, media or studies, or the All network "
+                  "of every study in mGrowthDB (derive --live --all)",
         description="Derive an interaction network from mGrowthDB growth curves: for species, strains,\n"
-                    "genera or NCBI taxon ids (as the local page does), for all of mGrowthDB (--all, the\n"
-                    "page's All button), or for every species in one study. The settings are the local\n"
-                    "page's Advanced settings, with the same defaults.",
+                    "genera or NCBI taxon ids (as the local page does), for every species in some media or\n"
+                    "studies (--conditions alone), for every species in one study, or for all of mGrowthDB.\n"
+                    "For the All network, every study in mGrowthDB: grownet derive --live --all.\n"
+                    "The settings are the local page's Advanced settings, with the same defaults.",
         epilog=DERIVE_EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
     what = d.add_argument_group("what to derive")
     what.add_argument("study", nargs="?", default="",
@@ -852,7 +895,7 @@ def build_parser() -> argparse.ArgumentParser:
                            "holding them is searched and one network returned, as on the local page (needs "
                            "--live)")
     what.add_argument("--all", action="store_true", dest="all_studies",
-                      help="every study in mGrowthDB, with every partner, as the page's All button (needs "
+                      help="every study in mGrowthDB, with every partner, as the page with both boxes empty (needs "
                            "--live; the study argument then limits it to those studies)")
     what.add_argument("--no-published", action="store_true",
                       help="with --all, derive live even when the network derived once a day in the grownet "
@@ -866,11 +909,13 @@ def build_parser() -> argparse.ArgumentParser:
                       help="media, experiment ids or study ids to look at (the page's second box): a medium "
                            "is matched as text against the medium name, the description and the experiment "
                            "name, an id picks that study (SMGDB...) or experiment (EMGDB...), and naming a "
-                           "comparison keeps the monocultures it is made against. Empty looks at every medium")
+                           "comparison keeps the monocultures it is made against. Empty looks at every medium. "
+                           "Without --species or a study, every species in what it names, with every partner, "
+                           "as the page does with the species box empty (with --live)")
     what.add_argument("--technique", default="", metavar="NAME",
                       help="keep only curves measured by this mGrowthDB technique (fc, 16s, qpcr, plates, ...), "
                            "in arcs and in monoculture rates and plateaus, and name the others (default: every "
-                           "technique; Karoline, #292)")
+                           "technique)")                                   # Karoline, #292
     what.add_argument("--exclude-studies", default="", metavar="IDS",
                       help="with --species or --all, comma separated study ids never to search (default: none)")
     what.add_argument("--all-partners", action="store_true",
@@ -957,8 +1002,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     settings.add_argument("--glv-mode", action="store_true",
                           help="the page's gLV mode button: report growth rates, leave out drop-out "
-                               "communities, and compare the growth rate, which is what a fitted "
-                               "generalized Lotka-Volterra coefficient is made of")
+                               "communities, compare the growth rate, and derive on the integrated form "
+                               "unless --derivation names another, which is what a fitted generalized "
+                               "Lotka-Volterra coefficient is made of")
     settings.add_argument("--report-rates", action="store_true",
                           help="also report each organism's maximum specific growth rate in monoculture, "
                                "the median over replicates and studies, with the lag and the monoculture "
@@ -999,6 +1045,12 @@ def build_parser() -> argparse.ArgumentParser:
                               "also needs --metric growth_rate, which the integrated form does not, and "
                               "--glv-mode sets all of them and selects the integrated form, unless "
                               "--derivation names another)")
+    outputs.add_argument("--matrix-image", metavar="FILE",
+                         help="write the adjacency matrix as an SVG image to FILE, the page's Matrix image: "
+                              "green for a positive effect, orange-red for a negative one, a legend, and each "
+                              "cell's value with the studies and experiments behind it shown on hover in a "
+                              "browser. With --glv-mode, as on the page, each matrix of fitted gLV coefficients is "
+                              "written beside it as FILE's name plus _glv_matrix.<unit>.svg")
     outputs.add_argument("--steady-check", action="store_true",
                          help="score the gLV parameters against the chemostat steady states mGrowthDB "
                               "holds for these organisms: the report gets the comparison and the zip a "

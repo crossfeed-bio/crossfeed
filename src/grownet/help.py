@@ -7,6 +7,7 @@ the model. Adding any of those without a line here fails the tests, the same way
 from __future__ import annotations
 
 import html
+import re
 
 from . import __version__, rbridge
 from .brand import COMMAND, NAME
@@ -26,11 +27,51 @@ STYLE_LINK = "/grownet_style.xml?token=__TOKEN__"
 ABOUT = (f"{NAME} was built by Karoline Faust (KU Leuven) and Craig Heilmann (Syntropa), working through "
          "their AI coding agents (Claude).")
 
+# What the next release brings, while it is in development: merged and not yet released, in the words of the
+# log below (Karoline, 2026-11-06: "is the About section updated?"; it said nothing since 0.5.0). The release
+# check refuses a tag while this is not empty, so at a release its lines move under the version with its date.
+# Each line names, in the comment above it, the pull request(s) it describes, so the release pull request can
+# drop the line of any that did not merge before tagging (RELEASING.md step 1). Numbers stay in these
+# comments, never in the strings: the page is read by users.
+NEXT = ()
+
 # What changed in each release, a few lines each, newest first (Karoline, 2026-10-04: "a small log of what
 # happened in each new release"). The changelog in the repository is the full record; this is the summary a
 # user of the page wants, so each line says what they can now do rather than what moved in the code. A test
 # requires the newest entry to be this version, so a release cannot forget it.
 RELEASES = (
+    ("0.6.0", "2026-11-16", (
+        "On the whole of mGrowthDB, the All network is the same as 0.5.0's in every arc and every number, by "
+        "default, under the integrated form and in gLV mode: its arcs gain the technique, and the default "
+        "derivation's a note on their starting densities.",
+        "Leave the species box empty to search every species in the media or studies of the second box; leave "
+        "both boxes empty for the All network. The All button is gone, and gLV example fills the page and "
+        "waits for Find interactions, as Example does.",
+        "The second box applies under every derivation: naming a medium, an experiment or a study narrows a "
+        "gLV-mode search too, where only the default derivation read it before, so a gLV-mode result changes "
+        "when one is named.",
+        "Every arc records how its target was measured (fc, qpcr, plates, ...), and a genus node lists the "
+        "strains it stands for: the network format moves to /v5, and the daily All network is still published "
+        "for earlier versions. Merging parallel arcs crosses techniques and names them, and the page shows a "
+        "merged arc as a median with its range.",
+        "Every arc of the default derivation whose two sides have a first value says what they started at, and "
+        "warns where they differ more than 3 times, as 61 of the 190 drop-out arcs in mGrowthDB did on "
+        "2026-11-06, counting those below the absence threshold, up to 117 times.",
+        "A third derivation, for gLV mode: the rows fitted from the chemostat steady states of "
+        "sub-communities, every sub-community counting, across studies where the medium matches, its package "
+        "at one dilution rate, which its rates name. It says what each organism lacks; on a published "
+        "12-species model, monocultures and pairs give 126 of its 132 coefficients.",
+        "The chemostat check and a gLV package's README name the state the package settles in, with the "
+        "organisms it keeps and the ones it loses, where they named every organism that the solution with all "
+        "of them present put at or below zero, including ones a simulation keeps.",
+        "The Baranyi growth-rate fit reaches its best fit where a lag collapses; nothing changes by default.",
+        "The help explains what a merged arc and a merged node carry, sets species names in italics, and reads "
+        "more easily, with no issue numbers, and the R package's summary of a gLV package reads more cleanly.",
+        "The result shows the adjacency matrix as an image, and in gLV mode each matrix of fitted "
+        "coefficients: green for a positive effect, orange-red for a negative one, with a legend, and a hover "
+        "on each cell that names the studies and experiments behind it. Each image downloads as SVG.",
+        "The help says which standard deviation the absence threshold uses under each derivation.",
+    )),
     ("0.5.0", "2026-10-14", (
         "No arc and no number of a derived network changes: measured on the whole of mGrowthDB against "
         "0.4.0, by default, with growth rates and in gLV mode. What changes is what the files say.",
@@ -195,7 +236,7 @@ SETTINGS = {
                         "selects: that one refuses a community of three or more members, since fitting a "
                         "row inside one is a new kind of evidence and needs a decision first."),
     "include_non_batch": ("Include chemostat and serial dilution experiments", "--include-non-batch",
-                          "What a continuous culture can be compared on depends on the growth measure. With "
+                          "What a continuous culture can be compared on depends on the growth property. With "
                           "max it is derived without this setting: the level such a culture settles at is "
                           "comparable with and without a partner, and those arcs are shown with the caution "
                           "continuous_culture. With auc or a growth rate it is left out, because the area "
@@ -209,7 +250,8 @@ SETTINGS = {
                           "|log2 mean| < k times the standard deviation. The default 1 means the mean plus "
                           "or minus its sd crosses zero. Raise k for a stricter network, where fewer "
                           "interactions count as present; 0 marks only a mean of exactly zero absent. Absent "
-                          "interactions stay in the downloads with status absent."),
+                          "interactions are reported, and kept in the downloads with status absent when "
+                          "Include arcs below the absence threshold is on."),
     "correction": ("Multiple testing correction", "--correction bh|by",
                    "How the p-values of the test the derivation ran are adjusted for multiple testing, over every "
                    "comparison one search tests (every arc of every study it reads, absent and low-quality "
@@ -297,8 +339,8 @@ SETTINGS = {
                   "plates, and so on), in arcs and in monoculture rates and plateaus, and name every other "
                   "curve as left out. Empty by default. Without it, a plateau or an arc is still compared "
                   "only with one of the same technique and unit, and where one strain is measured by several "
-                  "techniques the one with more time points is used (Karoline, #292). Culture-level counts "
-                  "stay plate counts and flow cytometry only (#140), so OD is never one."),
+                  "techniques the one with more time points is used. Culture-level counts "
+                  "stay plate counts and flow cytometry only, so OD is never one."),
     "exclude_studies": ("Exclude these studies", "--exclude-studies IDS",
                         "Comma separated mGrowthDB study ids that are never searched, for example a study "
                         "you know to be unsuitable. Empty by default. It applies after the second box, "
@@ -325,12 +367,16 @@ SETTINGS = {
 
 # command line options of `derive` that are not advanced settings -> what they do
 CLI_ONLY = {
-    "--glv-mode": "the page's gLV mode button, from the command line: --report-rates, --no-dropout and "
-                  "--metric growth_rate together, which is what a fitted coefficient needs",
+    "--glv-mode": "the page's gLV mode button, from the command line: --report-rates, --no-dropout, "
+                  "--metric growth_rate and the integrated derivation together, which is what a fitted "
+                  "coefficient needs",
     "--rates": "write the growth rates to a CSV file, the page's Download the growth rates (needs "
                "--report-rates)",
     "--glv": "write the parameters of a generalized Lotka-Volterra simulation to a zip file, the page's "
              "gLV parameters, Download (needs --report-rates)",
+    "--matrix-image": "write the adjacency matrix as an SVG image, the page's Matrix image, with its legend and "
+                      "each cell's sources on hover in a browser; with --glv-mode, as on the page, each matrix of "
+                      "fitted gLV coefficients beside it, its name ending in _glv_matrix and the abundance unit",
     "--steady-check": "score those parameters against the chemostat steady states mGrowthDB holds for "
                       "these organisms, since a continuous culture satisfies A x = -(r - D) at steady "
                       "state and was never used to fit them: the report gets the comparison and the zip "
@@ -340,7 +386,7 @@ CLI_ONLY = {
     "--r-port": "the port that R session listens on (default 8793, what grownet_listen() uses)",
     "--species": "species, strain or genus names, or NCBI taxon ids: search every study holding them, as the page "
                  "does",
-    "--all": "every study in mGrowthDB, with every partner, as the page's All button (with --live)",
+    "--all": "every study in mGrowthDB, with every partner, as the page with both boxes empty (with --live)",
     "--no-published": "with --all, derive live instead of reading the network derived once a day",
     "--no-cache": "read everything from mGrowthDB again, instead of reusing what an earlier run read for "
                   "a study whose uploadedAt has not changed. Responses are kept in the user cache "
@@ -348,7 +394,8 @@ CLI_ONLY = {
     "--live": "fetch from the mGrowthDB API (the normal case)",
     "--fixture": "derive from a JSON list of interaction records instead (offline, for testing)",
     "--deriver": "plug in your own derivation method, given as module:ClassName (one study at a time)",
-    "--format": "json (the neutral format, default) or graphml (Cytoscape, igraph, networkx, Gephi)",
+    "--format": "json (the neutral format, default), graphml (Cytoscape, igraph, networkx, Gephi) or matrix "
+               "(the adjacency matrix as CSV, with a file beside it saying what it is)",
     "--out": "write the network to a file instead of the screen",
     "--report": "write the report of the search to a file, as the page's Report button downloads it",
     "--to-cytoscape": "also send the network into a running Cytoscape on this machine, with the legend's style",
@@ -368,8 +415,12 @@ EDGE_ATTRIBUTES = {
                 "the two are near and not equal, and it is this field the absence threshold acts on. Under "
                 "the steady-state derivation it is log2(1 + B_ij x_j), the fitted row's net growth with the "
                 "partner at its abundance in the largest community holding both over without it",
-    "sd": "standard deviation of the strength, the spread of the comparison (under the steady-state "
-          "derivation, from the bootstrap over vessels, or over runs where runs were pooled)",
+    "sd": "standard deviation of the strength: sqrt(var_with + var_without) of the per-replicate log2 "
+          "values under the comparison of replicate sets, whose sets are not paired; under the integrated "
+          "form sqrt(sd_replicates^2 + var_stage + var_selection), the spread of the per-co-culture-replicate "
+          "strengths with the monoculture stage's variance and, where more than one monoculture set was "
+          "matched, the rate selection variance added; and under the steady-state "
+          "derivation, from the bootstrap over vessels, or over runs where runs were pooled",
     "se": "standard error of the strength",
     "n_with": "replicates with the source present",
     "n_without": "replicates with the source absent",
@@ -458,7 +509,7 @@ EDGE_ATTRIBUTES = {
                       "measured, and under auc or max the set did grow and failed a rule about how "
                       "much, so the number it reached is not 0. How far from 0 it was is usually on "
                       "the same arc, as strength_bound with the rule that gave it: on the corpus those "
-                      "bounds put the without-side at up to 65 per cent of the with-side. On 3 of the "
+                      "bounds put the without-side at up to 85 per cent of the with-side (2026-11-14). On 3 of the "
                       "15 censored arcs there is NO bound and strength_bound is empty, because the rule "
                       "bounds nothing away from zero or the set is zero from its first point; bound_rule "
                       "says which, and the matrix leaves those cells NA like the rest",
@@ -630,56 +681,69 @@ NODE_ATTRIBUTES = {
     "model_ref": "a link to a metabolic model, when known",
 }
 
-# (decision, why), with the issue that settled it
+# (decision, why); the issue that settled each is in the comment above it, since a user of the page
+# does not need issue numbers (Karoline, 2026-11-06)
 DECISIONS = (
+    # #34
     ("Interactions are derived, not looked up.",
      "mGrowthDB stores growth curves. grownet compares each species' growth with and without a partner "
-     "across replicates, on your machine, each time you search (#34)."),
+     "across replicates, on your machine, each time you search."),
+    # #3
     ("One number per comparison: the mean log2 ratio of the replicate sets.",
      "log2(with) minus log2(without) per species, averaged over replicates, with the spread of both sets "
-     "combined in the sd. A log ratio is symmetric: a doubling is +1 and a halving is -1 (#3)."),
+     "combined in the sd. A log ratio is symmetric: a doubling is +1 and a halving is -1."),
+    # #1
     ("Curves are compared over the time they share.",
      "Areas and maxima are taken from the common first time point to the earliest last time point of the "
      "curves compared (for a bi-culture, every curve of the design; for a drop-out arc, the target's curves "
-     "with and without the removed member), interpolating at that end, so no curve is extrapolated (#1)."),
+     "with and without the removed member), interpolating at that end, so no curve is extrapolated."),
+    # #40, #54
     ("An edge is present by its size against its spread, not by a p-value.",
      "With two or three replicates a real effect rarely reaches significance, so the test is reported as "
-     "support and does not decide. The absence threshold k does: |mean| of at least k sd (#40, #54)."),
+     "support and does not decide. The absence threshold k does: |mean| of at least k sd."),
+    # #54
     ("A measured absence is kept, as status absent.",
-     "\"We looked and found nothing\" is a result, so absent edges stay in the downloads and are hidden "
-     "from view, not deleted (#54)."),
+     "\"We looked and found nothing\" is a result, so absent edges are reported, and kept in the downloads "
+     "with status absent when Include arcs below the absence threshold is on."),
+    # #40
     ("Low quality is not absence.",
      "An edge with a quality flag keeps the sign of its mean and is hidden by default; it is never called "
-     "absent, because a weak measurement says nothing about whether the interaction exists (#40)."),
+     "absent, because a weak measurement says nothing about whether the interaction exists."),
+    # #37, #68
     ("Growth is checked before any ratio.",
      "With two or three replicates a real rise rarely reaches significance, so a set counts as grown when "
      "the paired test finds a rise or when it rose by the factor (1.5 by default). The strong claims, "
-     "obligate and abolished, then need two reasons rather than one underpowered test (#37, #68)."),
+     "obligate and abolished, then need two reasons rather than one underpowered test."),
+    # #16
     ("No growth is a result.",
      "A target that did not grow without its partner in a comparison is obligate there; one that did "
-     "not grow with it is abolished. Both are the extremes of their direction and are always shown "
-     "(#16). The rule is per comparison, so the same pair can be obligate in one condition and "
+     "not grow with it is abolished. Both are the extremes of their direction and are always shown. "
+     "The rule is per comparison, so the same pair can be obligate in one condition and "
      "quantified in another."),
+    # #23, #24
     ("Nodes are strains, keyed by NCBI taxon id.",
      "Names change: taxon 411483 is Faecalibacterium prausnitzii A2-165 in one study and Faecalibacterium "
      "duncaniae A2-165 in others, after the 2022 reclassification. Names are resolved through mGrowthDB "
-     "only, which keeps one source of truth (#23, #24)."),
+     "only, which keeps one source of truth."),
+    # #47
     ("Drop-out communities count, labeled as possibly indirect.",
-     "A community without one member shows what that member does, but maybe through the others (#47)."),
+     "A community without one member shows what that member does, but maybe through the others."),
     ("A species is compared only with itself measured the same way.",
      "Its monocultures and co-cultures must use the same species-identifying technique, not only the same "
      "unit, since otherwise an effect could be the change of technique; whole-culture measurements such as "
      "OD are not used for this."),
+    # #47
     ("Experiments are pooled only when they are replicates.",
      "Interactions depend on the environment, so experiments with different conditions give parallel "
-     "arcs, one each (#47)."),
+     "arcs, one each."),
+    # #42, amended 2026-10-03
     ("A culture is compared on a measure its mode supports.",
      "Chemostat and serial dilution runs are derived with max, the level they settle at, and left out with "
-     "an area under the curve or a growth rate, which measure something else under dilution (#42, amended "
-     "2026-10-03)."),
+     "an area under the curve or a growth rate, which measure something else under dilution."),
+    # #39
     ("Suspect curves are flagged, never silently dropped or replaced.",
      "A replicate with an implausible spike is left out and reported, with the other techniques measured "
-     "on it named (#39)."),
+     "on it named."),
     ("Merging summarizes; it is off by default.",
      "Interactions are condition-specific, so arcs are shown as derived. Merge parallel arcs and Merge to "
      "genus condense them on request: by the median, never across signs, and with Merge to genus each arc "
@@ -774,7 +838,7 @@ def _table(head, rows) -> str:
     return f"<table><tr>{th}</tr>" + "".join(rows) + "</table>"
 
 
-SECTIONS = (("what", "What grownet does"), ("idea", "The idea behind it"), ("measures", "Which growth measure"),
+SECTIONS = (("what", "What grownet does"), ("idea", "The idea behind it"), ("measures", "Which growth property"),
             ("where", "Choosing where to look"),
             ("example", "Try the example"), ("reading", "Reading the result"),
             ("statistics", "How an interaction is decided"),
@@ -788,9 +852,50 @@ SECTIONS = (("what", "What grownet does"), ("idea", "The idea behind it"), ("mea
             ("issues", "Report a problem or ask for a feature"))
 
 
+# Genera the help names, and the species epithets it writes after them or after a genus initial
+# ("B. thetaiotaomicron"). `render_help` sets each in italics wherever it is prose, which the text cannot
+# do itself where a table escapes it (Karoline, 2026-11-06: "please put species names in italics"). A
+# name outside these lists stays upright, which tests/test_help.py catches for every genus it names.
+TAXA = ("Agrobacterium", "Arthromitus", "Bacteroides", "Bifidobacterium", "Blautia", "Clostridium",
+        "Comamonas", "Escherichia", "Faecalibacterium", "Flavonifractor", "Lachnoclostridium",
+        "Lactiplantibacillus", "Lactobacillus", "Microbacterium", "Ochrobactrum", "Phocaeicola", "Roseburia",
+        "Ruminococcus", "Streptococcus")
+EPITHETS = ("bulgaricus", "caudatum", "aurelia", "cerevisiae", "clostridioforme", "coli", "delbrueckii",
+            "duncaniae", "hydrogenotrophica", "intestinalis", "ovatus", "plantarum", "prausnitzii", "scindens",
+            "symbiosum", "thermophilus", "thetaiotaomicron")
+# a genus with or without its epithet, a genus initial with one, or an epithet alone ("prausnitzii or
+# duncaniae"), in that order of preference
+_TAXON = re.compile(rf"\[?\b(?:{'|'.join(TAXA)})\]?(?: (?:{'|'.join(EPITHETS)})\b)?"
+                    rf"|\b[A-Z]\. (?:{'|'.join(EPITHETS)})\b|\b(?:{'|'.join(EPITHETS)})\b")
+# where a name is not prose: code and commands keep their own type, and text already in italics stays so
+_UPRIGHT = ("code", "pre", "em", "i", "title")
+
+
+def _italicize_taxa(page: str) -> str:
+    """Every genus and species name in `page`'s prose, in <em>; tags and their attributes untouched."""
+    out, open_tags = [], []
+    for token in re.split(r"(<[^>]+>)", page):
+        if token.startswith("<"):
+            m = re.match(r"<(/?)(\w+)", token)
+            if m and m.group(2).lower() in _UPRIGHT and not token.endswith("/>"):
+                if m.group(1):
+                    if open_tags:
+                        open_tags.pop()
+                else:
+                    open_tags.append(m.group(2).lower())
+            out.append(token)
+        else:
+            out.append(token if open_tags else _TAXON.sub(lambda n: f"<em>{n.group(0)}</em>", token))
+    return "".join(out)
+
+
 def render_help(token: str, defaults: dict, example: tuple, job: str = "") -> str:
     """The help page body. `defaults` is gui.DEFAULTS and `example` gui.EXAMPLE, passed in to keep this
-    module free of the server."""
+    module free of the server. Genus and species names are set in italics on the way out."""
+    return _italicize_taxa(_help_body(token, defaults, example, job))
+
+
+def _help_body(token: str, defaults: dict, example: tuple, job: str = "") -> str:
     t = _e(token)
     legend_job = _e(f"&job={job}") if job else ""      # so the legend's Back returns to the search
     toc = "".join(f"<li><a href=\"#{key}\">{_e(title)}</a></li>" for key, title in SECTIONS)
@@ -816,8 +921,10 @@ def render_help(token: str, defaults: dict, example: tuple, job: str = "") -> st
 <h2 id="what">What grownet does</h2>
 <p>Type species names, one per line, strain names, a genus (it stands for every species of it in
 mGrowthDB), or NCBI taxon ids. grownet looks them up in mGrowthDB, reads the growth curves of every study
-that holds them, and derives the interactions between them on this machine. The All button ignores the
-box and derives every study in mGrowthDB, with every partner. With the default settings, All reads the
+that holds them, and derives the interactions between them on this machine. The species box is optional:
+left empty, grownet derives every species in the media or studies of the second box, with every partner.
+<strong>For the All network</strong>, every study in mGrowthDB with every partner, leave both boxes empty
+and press Find interactions. With the default settings, All reads the
 network the grownet repository derives from mGrowthDB once a day, when it is less than 36 hours old and
 was derived by the same derivation your settings ask for, which
 spares mGrowthDB the 1,926 requests a cold corpus run sends, or
@@ -829,8 +936,9 @@ download.</p>
 
 <h2 id="where">Choosing where to look</h2>
 <p>The second box beside the species is optional and says <strong>where</strong> to look, not how to decide
-an interaction. Leave it empty and every medium is used, which is what grownet did before. One entry per
-line:</p>
+an interaction. Leave it empty and every medium is used, which is what grownet did before. With the
+species box empty, it is the whole search: every species in what it names, with every partner. One entry
+per line:</p>
 <ul>
 <li>a <strong>medium</strong>, matched as text and case-insensitively against the medium name mGrowthDB
 records on an experiment's compartments, its description and its name. The spellings differ between
@@ -844,7 +952,7 @@ report names what came along.</li>
 </ul>
 <p>Why it matters more than it used to: a network of interactions can carry arcs from several media and
 say so on each arc, while a <a href="#glv">gLV simulation</a> takes one matrix of numbers, and numbers from
-different environments do not belong in one simulation (Karoline, 2026-10-04). Nothing about the method
+different environments do not belong in one simulation. Nothing about the method
 changes: a comparison never mixed media, because the medium is part of the conditions two replicate sets
 must share. Every arc records its <code>medium</code>, so a network says which environments it came
 from.</p>
@@ -862,12 +970,12 @@ that merely contains another is not a match, since "Wilkins-Chalgren Anaerobe Br
 0.1 and 0.75 percent linoleic acid are two environments. The rule decides what a carrying capacity may be
 pooled over, which chemostat a gLV package may be scored against, and what the second box reaches; where
 two studies spell one medium differently, grownet says the names differ and names the word rather
-than merging names that disagree (Karoline, 2026-10-07).</p>
+than merging names that disagree.</p>
 <p><strong>The alias table.</strong> Two live names disagree with the others rather than being less
 complete: SMGDB00000001 writes "Wilkins-Chalgren An<strong>e</strong>robe Broth (WC)", a typo, and
-SMGDB00000005 and 26 write "Wilkins-Chalgren" alone, a short form. The rule tells both apart from the
+SMGDB00000005 and SMGDB00000026 write "Wilkins-Chalgren" alone, a short form. The rule tells both apart from the
 full name, and a looser match would merge names differing by a digit, which in medium names is routine.
-So those two are merged by hand, in a table Karoline curates
+So those two are merged by hand, in a curated table
 (<code>grownet.media.WORD_ALIASES</code> and <code>NAME_ALIASES</code>). It is the one place grownet
 calls two names that disagree one medium, so it is never silent: a chemostat scored across an alias says
 which entry made it one medium, and a carrying capacity whose curves were recorded under more than one
@@ -903,7 +1011,7 @@ of yeast volume as <i>S. cerevisiae</i>.</p>
 two species of yeast. Journal of Experimental Biology 9: 389-402.<br>
 Gause GF (1934) The Struggle for Existence. Williams and Wilkins, Baltimore.</p>
 
-<h2 id="measures">Which growth measure</h2>
+<h2 id="measures">Which growth property</h2>
 <p>Each measure answers a different question, so an arc can differ between them: on all of mGrowthDB (September 2026)
 the area and the maximum agree on the sign of every arc both find, while the area and the growth rate agree on
 18 of 23, since a partner can, for example, lower a species' final yield while speeding up its early growth.
@@ -945,12 +1053,10 @@ in steady state is the dilution rate the experimenter chose, not a property of t
 experiment must share to be compared, so a chemostat co-culture is compared only with chemostat
 monocultures, never with a batch one.</li>
 </ul>
-<p>An experiment whose mode mGrowthDB does not record counts as not batch. No study in mGrowthDB holds a
-continuous culture that forms a pair or a drop-out design today, so this changes no network yet; it
-decides what happens when one arrives.</p>
+<p>An experiment whose mode mGrowthDB does not record counts as not batch.</p>
 
 <h2 id="example">Try the example</h2>
-<p>The Example button fills the box with {_e(pair)}, a pair with enough data to show a result: the
+<p>The Example button fills the species box with {_e(pair)}, species with enough data to show a result: the
 <a href="#cli">command line</a> section runs the same search.</p>
 
 <h2 id="reading">Reading the result</h2>
@@ -976,8 +1082,18 @@ their own CSV, and <strong>Get gLV parameters</strong>
 <h2 id="statistics">How an interaction is decided</h2>
 <p><strong>The effect.</strong> For each arc, the target's growth (the chosen measure) is compared between
 the replicates with the source and the replicates without it: the log2 of each replicate's value, the mean
-on each side, and their difference, the log2 mean. Its standard deviation is its spread over the
-replicates.</p>
+on each side, and their difference, the log2 mean. The two sets are grown separately, so no replicate
+pairs with another and there is no strength per replicate. The <strong>standard deviation</strong>
+(<code>sd</code>) is therefore <code>sqrt(var_with + var_without)</code>, from the sample variances of the
+per-replicate log2 values on each side: the spread expected between one replicate with the source and one
+without it, which does not shrink as replicates are added. The standard error of the log2 mean, which does,
+is <code>se</code>, <code>sqrt(var_with / n_with + var_without / n_without)</code>. The integrated form fits
+a strength for each co-culture replicate, and its sd is the spread of one such strength with every source of
+error in it: <code>sqrt(sd_replicates^2 + var_stage + var_selection)</code>, the standard deviation of those
+strengths with two variances added, the monoculture stage's (from resampling its replicates) and, where the
+study matched the organism to more than one monoculture set, the one that choice adds. It is the plain
+spread of the replicate strengths only where neither was measured. Under the steady-state derivation the sd
+comes from a bootstrap over vessels, or over runs where runs were pooled.</p>
 <p><strong>The call.</strong> An interaction is present when |log2 mean| is at least k standard deviations
 (the absence threshold, default 1: the mean plus or minus its sd stays on one side of zero), and absent
 otherwise. It is undetermined when one side has a single replicate, since there is then no spread; it is
@@ -1033,35 +1149,51 @@ merging then uses only the arcs that passed.</p>
 
 <h2 id="glv">The matrix, the growth rates and gLV</h2>
 <p><strong>The adjacency matrix.</strong> The format menu writes the network as a square table of
-comma-separated values, the organisms in the header row and in the first column. The table carries no
-settings, version or date, so the entry below it, <em>Adjacency matrix: what it is</em>, writes a text
-file to keep beside it: how it was made, every setting, what 0 and NA mean in it, the pairs left at 0,
-and the studies to cite. From the command line it is written beside the CSV. A cell holds the log2
-mean of the comparison, so <code>A[i][j]</code> is the effect of j on i: rows are affected, columns are
-the actor. Each organism appears once, so arcs of one pair from several conditions or studies are merged
-by their median, the same rule the Merge arcs setting uses; a pair whose arcs disagree in sign is left at
-0 rather than averaged. An empty cell is 0, and so is an arc below the absence threshold, which the
-threshold judged no interaction. An obligate interaction (the affected organism grows only with the actor)
-has no log2 ratio at all, because one side did not grow, so its cell holds <strong>NA</strong>: neither a
-number, which a cell cannot mark as a bound, nor 0, which would read as no interaction about the strongest
-effect in the set. The effect is still measured, and it travels on the arc: the no-growth rule allows the
-side that did not grow at most its factor (1.5 by default) over its own measured start, which bounds the
-ratio from below for an obligate pair and from above for an abolished one. The arc carries that
-<strong>measured bound</strong>
-(<code>strength_bound</code>) with the rule behind it (<code>bound_rule</code>), the report prints it, and
-the page names every cell left NA beside the download. The cell holds NA rather than the bound because a
-cell cannot say which kind of number it holds, so a bound printed there is indistinguishable from a ratio,
-which is what was wrong with the stated extreme it used to carry. Such an arc sets a cell only when no arc of that
-pair was quantified. The diagonal of this matrix is 0; only the gLV package fits it.</p>
-<p><strong>A bound on an area is weaker than a bound on a rate</strong>, which matters when the growth
-property is the default area under the curve rather than the growth rate gLV mode sets. A culture that
-did not grow still carries the area of its own inoculum for the whole window, so the area the rule allows
-it can be as large as the area the growing side reached, and the bound then says nothing beyond zero: that
-cell stays 0 and the report says so, naming the growth rate and the maximum as the properties that bound
-such a comparison tightly. On the maximum the bound is the factor times the measured start, and on a
-growth rate it is the rate that would produce the allowed rise over the window, both far under what a
-growing side reaches. So a search meant to size an obligate or abolished interaction is better run on the
-growth rate or on the maximum, and gLV mode already uses the growth rate.</p>
+comma-separated values, with the organisms in the header row and in the first column. A cell holds the
+log2 mean of the comparison, so <code>A[i][j]</code> is the effect of j on i: rows are affected, columns
+are the actor.</p>
+<ul>
+<li>Each organism appears once, so the arcs of one pair from several conditions or studies are merged by
+their median, the rule the Merge parallel arcs setting uses. A pair whose arcs disagree in sign is left at
+0 rather than averaged.</li>
+<li>An empty cell is 0, and so is an arc below the absence threshold, which the threshold judged no
+interaction. The diagonal is 0; only the gLV package fits it.</li>
+<li>An obligate interaction (the affected organism grows only with the actor) or an abolished one has no
+log2 ratio, because one side did not grow, so its cell holds <strong>NA</strong>. Not 0, which would read
+as no interaction where the effect is the strongest in the set, and not a number, since a cell cannot say
+that it holds a bound rather than a ratio. Such an arc fills a cell only when no arc of that pair was
+quantified.</li>
+</ul>
+<p>The effect of an obligate or abolished arc is still measured, and it travels on the arc: the
+no-growth rule allows the side that did not grow at most its factor (1.5 by default) over its measured start,
+which bounds the ratio from below for an obligate pair and from above for an abolished one. The arc
+carries that <strong>measured bound</strong> (<code>strength_bound</code>) and the rule behind it
+(<code>bound_rule</code>), the report prints it, and the page names every NA cell beside the download.</p>
+<p>The table itself carries no settings, version or date, so the menu entry below it, <em>Adjacency
+matrix: what it is</em>, writes a text file to keep beside it: how it was made, every setting, what 0 and
+NA mean, the pairs left at 0, and the studies to cite. The command line writes it beside the CSV.</p>
+<p><strong>The matrix as an image.</strong> Below the outputs, <strong>Matrix image</strong> opens the
+adjacency matrix drawn as a grid, one square per ordered pair, rows affected and columns the actor as in
+the table. Green is a positive effect and orange-red a negative one, stronger with the size of the value
+on a scale whose two ends the legend gives, and a negative value also carries a minus sign. A pair compared
+and judged absent is the pale middle of the scale with a 0 in it, an <strong>NA</strong> cell is hatched, a
+pair whose arcs disagree in sign is cross-hatched, a value that is not a finite number holds a question mark,
+a pair with no arc is white, and the diagonal, which is not part of the matrix, is gray. Hover a square, or
+move to it with the Tab key, and a box against it shows its value and the studies and experiments it is
+derived from, with any arc of the pair that is not in the value named apart. In gLV mode the Matrix image
+section also draws each matrix of fitted coefficients, where a pair with arcs but no coefficient is dotted and
+its box says why, and the box of a diagonal square says how its self-limitation was fitted and names the
+studies of its growth rate. Each image has its own download button, which saves it as an SVG file that keeps
+the hover when opened in a browser and scales for print.
+For a PNG, open the file in a browser and take a screenshot, or export it from a vector editor
+such as Inkscape.</p>
+<p><strong>A bound on an area is weaker than a bound on a rate.</strong> A culture that did not grow
+still carries the area of its own inoculum for the whole window, so on the default growth property, the
+area under the curve, the area the rule allows it can be as large as the growing side's, and the bound says
+nothing beyond zero: that cell stays NA and the report says so. On the maximum the bound is the factor times
+the measured start, and on a growth rate it is the rate that would produce the allowed rise over the
+window; both are far under what a growing side reaches. So to size an obligate or abolished interaction,
+search on the growth rate or the maximum. gLV mode already uses the growth rate.</p>
 <p><strong>The growth rates.</strong> With Report growth rates on, every organism in the network also
 gets its maximum specific growth rate in monoculture: the method the Growth rate method setting names
 (easylinear by default, the one mGrowthDB reports), the median over the replicates and studies that have
@@ -1069,90 +1201,108 @@ one, with each study's own median kept beside it in the network's meta. Batch mo
 chemostat or a serial dilution the rate a curve shows is the dilution rate, and a rate from a co-culture
 would be growth with a partner, which is the comparison, not the organism's own rate. An organism whose
 curves give no rate is named on the page and in the report, never given a substitute number.</p>
-<p><strong>Three more quantities travel with a rate</strong>, which is what a gLV coefficient is made of:
-which estimator produced the rate; the <strong>lag</strong>, always from the Baranyi fit, the only
-estimator that has one, whichever one produced the rate, and empty under the integrated derivation,
-whose model has no lag term at all; and the organism's monoculture
-<strong>carrying capacity</strong>, the plateau of its curves, taken only from curves certified to have
-reached stationary phase and left in the abundance unit they were measured in. A culture that grew, peaked
-and then declined has stopped growing, so it is certified too and its plateau is that peak; how far those
-curves had fallen from their peak at the last measurement is published beside the capacity
-(<code>capacity_fall_from_peak</code>), which is empty where the capacity is the plateau a fit implies
-rather than one a curve reached, since then there is no curve whose fall could be measured; and a curve
-that fell further than the
-<strong>Carrying capacity decline limit</strong> gives no capacity at all, because there the peak is a
-spike rather than a level the culture held. They are in
-<code>growth_rates.csv</code>, which names both estimators in its <code>method</code> and
-<code>lag_method</code> columns, in the network's meta and in the report, with every curve that gave no
-capacity named and why. Each arc also carries <code>partner_abundance</code>, the actor's own abundance in
-the co-cultures averaged over the window the target's growth rate was fitted in.</p>
-<p><strong>Start with the gLV mode button</strong>, beside All. It sets the three settings a simulation
-needs and leaves them in sight in Advanced settings: <strong>Report growth rates</strong> on, since a
-simulation needs a rate per organism; <strong>Include drop-out communities</strong> off, since such an
-arc compares a community with the same community without one member and the effect may run through a third
-species, while a gLV coefficient is meant to be the direct effect of one organism on another; and
-<strong>Growth property</strong> on the growth rate, since a coefficient is built from a ratio of rates.
-It leaves <strong>Growth rate method</strong> alone, easylinear by default, which is the estimator the
-measurements favor; anyone who wants the Baranyi rate sets it there, and the lag is Baranyi's either way.
-Name one
-medium in the second box as well (<a href="#where">choosing where to look</a>), because a simulation is of
-one environment. The package's README says which of these hold for the numbers in it: how many arcs came
-from drop-out designs, and which media they were measured in.</p>
+<p><strong>Three more quantities travel with a rate</strong>, since a gLV coefficient is made of them:</p>
+<ul>
+<li>the <strong>estimator</strong> that produced the rate;</li>
+<li>the <strong>lag</strong>, always from the Baranyi fit, the only estimator that has one, whichever
+estimator produced the rate; empty under the integrated derivation, whose model has no lag term;</li>
+<li>the organism's monoculture <strong>carrying capacity</strong>: the plateau of the curves certified to
+have reached stationary phase, in the abundance unit they were measured in. A culture that peaked and then
+declined has stopped growing, so it is certified too, with that peak as its plateau, and how far it had
+fallen by the last measurement is published as <code>capacity_fall_from_peak</code> (empty where the
+capacity is the plateau a fit implies, since no curve reached it). A curve that fell further than the
+<strong>Carrying capacity decline limit</strong> gives no capacity, because its peak is a spike rather
+than a level the culture held.</li>
+</ul>
+<p>They are in <code>growth_rates.csv</code>, whose <code>method</code> and <code>lag_method</code>
+columns name both estimators, in the network's meta, and in the report, which names every curve that gave
+no capacity and why. Each arc also carries <code>partner_abundance</code>: the actor's abundance in the
+co-cultures, averaged over the window in which the target's growth rate was fitted.</p>
+<p><strong>Start with the gLV mode button</strong>, beside gLV example. It sets the four settings a
+simulation needs and leaves them in sight in Advanced settings:</p>
+<ul>
+<li><strong>Report growth rates</strong> on, since a simulation needs a rate per organism;</li>
+<li><strong>Include drop-out communities</strong> off, since a drop-out arc compares a community with
+the same community without one member, so its effect may run through a third species, while a gLV
+coefficient is meant to be the direct effect of one organism on another;</li>
+<li><strong>Growth property</strong> on the growth rate, since a coefficient is built from rates;</li>
+<li><strong>Derivation</strong> on the integrated form, which fits each organism's row from the whole time
+course (below).</li>
+</ul>
+<p>It leaves <strong>Growth rate method</strong> at easylinear, the estimator the measurements favor; set
+Baranyi there if you want it, and the lag is Baranyi's either way. Name one medium in the second box too
+(<a href="#where">choosing where to look</a>), because a simulation is of one environment. The package's
+README says how many arcs came from drop-out designs and which media they were measured in.</p>
 
 <p><strong>The gLV parameters.</strong> The gLV control writes a zip for a generalized Lotka-Volterra
-simulator, and since #119 it holds <strong>fitted coefficients</strong> rather than effect sizes:
-<code>interaction_matrix.&lt;unit&gt;.csv</code>, one matrix per abundance unit and named after it, where
-the diagonal is <code>A[i][i] = -r_i / K_i</code> with K the organism's own monoculture carrying capacity,
-and an off-diagonal cell is whatever the derivation fitted, which the package's own README.txt and the
-payload's <code>caveats.coefficients</code> state. Under the default, the integrated form, it is a
-parameter of the fit of the whole row, <code>ln(x_i(T) / x_i(0)) = r_i T + sum_j A[i][j] integral(x_j
-dt)</code>, with the condition number of that fit and its R2 on every arc. Under the comparison of
-replicate sets it is <code>A[i][j] = (r_with - r_without) / x_j</code>, the difference between i's
-own growth rate with j and without it, over the partner's abundance averaged across the window i's rate
-was fitted in; both rates come from the same comparison and are in the report, so every cell can be
-rebuilt by hand. Where one of them is 0 because i grew only with j, or only without it, the cell is still
-that difference: no floor and no stated extreme enters the package, and an organism that grows only with a
-partner gets a whole row, <code>r_i = 0</code> with its self-limitation fitted at the plateau it reaches
-beside that partner. An organism that does grow alone but whose monocultures never settled is fitted at
-its plateau beside its partners in the same way, rather than left out, and the README names it; one whose
-partners suppress it harder than its own rate there is named instead, since a self-limitation at or above
-zero is not one. The package also carries
-<code>growth_rates.csv</code> (one rate per organism, matched to a matrix by the organism column and never
-by position, with how many values it rests on, and beside it the estimator, the lag, the carrying capacity
-and the <strong>doubling time</strong> the rate implies, <code>ln(2) / r</code> in the time unit of the
-rate. In gLV mode a rate is the median over every row the derivation fitted for that organism, so no
-display setting moves it; a network derived with <code>--fixture</code> holds only the rows someone kept,
-so its rates follow the settings that made the fixture); and <code>README.txt</code>, which states
-every formula and unit, names any pair left at 0 for disagreeing in sign, names every organism and every
-effect that could not be fitted and why, and names the media its effects between organisms were measured in,
-matrix by matrix: a simulation is of one environment and takes one matrix, so a matrix whose effects come
-from several media is named in capitals with a pointer to the second box
-(<a href="#where">choosing where to look</a>), and matrices of one medium each are named with theirs.
-Every cell is a per-capita effect in 1/(time x abundance), so nothing in the package is a convention
-and nothing needs scaling to match the rest. Abundances are
-never converted between units, which is why each unit has its own matrix: a cell mass conversion would
-have to be invented, while the dynamics are the same in any unit. The result section says before the
-download when a search spans several units, and how many matrices that means. It is not a loss: organisms
-counted differently are seldom grown together in mGrowthDB, so an effect between them is seldom measured,
-and the matrices are separate systems rather than one matrix with corners missing; where one was measured,
-the package names it among the effects in no matrix. If you do want them in one
-matrix, the factor is yours to apply and to report, as a scaling factor is. A simulation of these numbers can still
-grow without bound and come back as NA, which now says something about the measurements, two organisms
-fitted as facilitating each other more than each limits itself, rather than about a convention; the
-equilibrium of a fit is the solution of A x = -r, and a negative entry there means the fit has no positive
-steady state.</p>
+simulator. It holds <strong>fitted coefficients</strong>, not effect sizes, in three kinds of file:</p>
+<ul>
+<li><code>interaction_matrix.&lt;unit&gt;.csv</code>, one matrix per abundance unit and named after it.
+Every cell is a per-capita effect in 1/(time x abundance), so nothing in it needs scaling.</li>
+<li><code>growth_rates.csv</code>: one rate per organism, matched to a matrix by the organism column and
+never by position, with how many values it rests on, the estimator, the lag, the carrying capacity and the
+<strong>doubling time</strong> the rate implies, <code>ln(2) / r</code> in the rate's time unit. In gLV
+mode a rate is the median over every row the derivation fitted for that organism, so no display setting
+moves it. A network derived with <code>--fixture</code> holds only the rows someone kept, so its rates
+follow the settings that made the fixture.</li>
+<li><code>README.txt</code>, which states every formula and unit, names every pair left at 0 for
+disagreeing in sign and every organism and effect that could not be fitted, with the reason, and names the
+media each matrix's effects were measured in. A simulation is of one environment, so a matrix whose
+effects come from several media is named in capitals, with a pointer to the second box
+(<a href="#where">choosing where to look</a>), and a matrix of one medium is named with it.</li>
+</ul>
+<p><strong>What a cell is.</strong> The diagonal is <code>A[i][i] = -r_i / K_i</code>, with K_i the
+organism's own monoculture carrying capacity. An off-diagonal cell is whatever the derivation fitted,
+which the README and the payload's <code>caveats.coefficients</code> state:</p>
+<ul>
+<li>Under the integrated form, the one gLV mode selects, it is a parameter of the fit of the whole row,
+<code>ln(x_i(T) / x_i(0)) = r_i T + sum_j A[i][j] integral(x_j dt)</code>, and every arc carries the
+condition number and the R2 of that fit.</li>
+<li>Under the comparison of replicate sets it is <code>A[i][j] = (r_with - r_without) / x_j</code>: i's
+growth rate with j minus its rate without j, over j's abundance averaged across the window in which i's
+rate was fitted. Both rates are in the report, so every cell can be rebuilt by hand. Where one of them is
+0, because i grew only with j or only without it, the cell is still that difference:
+no floor and no stated extreme enters the package.</li>
+</ul>
+<p>Two kinds of organism get a row fitted at the plateau they reach beside their partners rather than in
+monoculture: one that grows only with a partner (<code>r_i = 0</code>), and one that grows alone but whose
+monocultures never settled; the README names the latter. One whose partners suppress it harder than its
+own rate there is named instead and left out, since a self-limitation at or above zero is not one.</p>
+<p><strong>One matrix per unit.</strong> Abundances are never converted between units, since a cell
+mass conversion would have to be invented, while the dynamics are the same in any unit. The result section
+says before the download when a search spans several units and how many matrices that gives. Little is
+lost: organisms counted differently are seldom grown together in mGrowthDB, so the matrices are separate
+systems rather than one matrix with corners missing, and an effect that was measured between them is named
+among the effects in no matrix. To put them in one matrix, apply and report the conversion factor
+yourself.</p>
+<p><strong>A run that does not settle.</strong> The equilibrium of a package is the solution of
+<code>A x = -r</code>. A negative entry there means the fit has no positive steady state, and a simulation
+can then grow without bound and come back as NA. With fitted coefficients that says something about the
+measurements, two organisms fitted as facilitating each other more than each limits itself, rather than
+about a convention.</p>
 <p><strong>The derivation gLV mode selects, from the whole time course.</strong> It fits each organism's
 row instead of comparing replicate sets; it is what <strong>gLV mode</strong> turns on, and
 <strong>Derivation</strong> in Advanced settings (or <code>--derivation integrated</code>) selects it
 without the rest of the mode. The default derivation is the comparison of replicate sets, which gives the
 drop-out and censored arcs this one cannot.
-Integrating dx_i/dt = x_i (r_i + sum_j A_ij x_j) gives
-ln(x_i(T) / x_i(0)) = r_i T + sum_j A_ij integral(x_j dt), which is linear in r_i and in every A_ij, so
-one least-squares fit per organism returns its whole row: no growth property, no log2 ratio, no
+Integrating <code>dx_i/dt = x_i (r_i + sum_j A_ij x_j)</code> gives
+<code>ln(x_i(T) / x_i(0)) = r_i T + sum_j A_ij integral(x_j dt)</code>, which is linear in r_i and in
+every A_ij, so one least-squares fit per organism returns its whole row: no growth property, no log2 ratio, no
 plateau to certify, and no partner abundance to divide by, since the regressor is the partner's own time
 integral. The monocultures identify r_i and its own limitation A_ii, which are then held fixed while the
 co-cultures give the partners, because inside one experiment those columns rise too nearly together to
-be told apart.</p>
+be told apart.
+The equation is the Log Integral method that Kloppers and Greeff (2013) gave for Lotka-Volterra models.
+Its rows here run from the first fitted point to each later one, not over each sampling interval, which
+makes it the integral estimator whose identifiability and rate of convergence Dattner and Klaassen (2015)
+treat. Their convergence result smooths or averages the curve before integrating and estimates the
+starting abundance as a parameter; grownet integrates each replicate's measured points and holds the
+first fitted point fixed, so that result describes the method and is not a guarantee for each estimate.</p>
+<p class="muted">Kloppers PH, Greeff JC (2013) Lotka-Volterra model parameter estimation using experiential
+data. Applied Mathematics and Computation 224: 817-825. doi:10.1016/j.amc.2013.08.093<br>
+Dattner I, Klaassen CAJ (2015) Optimal rate of direct estimators in systems of ordinary differential
+equations linear in functions of the parameters. Electronic Journal of Statistics 9: 1939-1973.
+doi:10.1214/15-EJS1053</p>
 <p>The model has <strong>no lag term and no death term</strong>, so the rows start where growth starts
 (the lag the Baranyi fit reports) and stop where it ends (the plateau rule the Baranyi fit uses). Without
 those cuts a culture that sits at its inoculum, or declines after its peak, makes the fit pay in the rate,
@@ -1161,24 +1311,28 @@ R2 and the condition number of that fit, and a row the design cannot identify is
 than published. A community of three or more members is reported too, not derived: this form could fit a
 row inside one, which would be a new kind of evidence and needs a decision first. The growth rates and
 the carrying capacities of such a run come from the same fit, the capacity being the plateau it implies,
--r_i / A_ii, so a package is all of one piece.</p>
+<code>-r_i / A_ii</code>, so a package is all of one piece.</p>
 <p><strong>Scoring the package against a chemostat.</strong> A package is built from batch co-cultures,
 and mGrowthDB also holds continuous cultures, where a community sits at a steady state that satisfies
-A x = -(r - D) with D the dilution rate. Those numbers were never used to fit the parameters, so they test
-them. <strong>Check against chemostat steady states</strong> in Advanced settings (or
+<code>A x = -(r - D)</code> with D the dilution rate. Those numbers were never used to fit the parameters, so they test
+them. The prediction is the stable state a simulation of the package settles in: the organisms it keeps
+satisfy that system, and none it loses can grow back in. Solving it with every organism present gives that
+state only when all of it is above zero; otherwise the system settles on fewer organisms, which the check
+finds by trying each sub-community, and it names the organisms the package loses rather than every one the
+full solution puts below zero. <strong>Check against chemostat steady states</strong> in Advanced settings (or
 <code>--steady-check</code>) puts the comparison in the report and a <code>steady_state_check.txt</code>
 in the package: predicted against observed, per organism, with every chemostat it could not use and why
 (a run with no dilution rate recorded, a perturbed run, another abundance unit, another medium, or no
 organism in common). It is off by default, because it reads the curves of chemostats a search does not
 otherwise need. The check's own output names every continuous culture it found and what it did with
 each, so which ones qualify is read from the run rather than from this page.</p>
-<p>So a package needs the comparison to be on the <strong>growth rate</strong>: the area under the curve
-and the maximum cannot produce the ratio L. gLV mode sets that, and without it the page says which
-setting to change rather than converting the wrong quantity. The rate estimator sets where a package
-settles as well as how fast a simulation runs: the diagonal's r_i is a median over replicates and
-studies while each off-diagonal uses its own comparison's two rates, x_j_star is the mean over the
-window that estimator fitted in, and the rate guards reject different curves. The equilibrium of a
-package, the solution of A x = -r, therefore belongs to the estimator that produced it, and the
+<p><strong>The package needs the growth property to be the growth rate.</strong> The area under the
+curve and the maximum are not rates, so they cannot give r_with and r_without. gLV mode sets the growth
+rate, and without it the page says which setting to change rather than converting the wrong quantity. The
+rate estimator decides where a package settles, not only how fast a simulation runs: r_i on the diagonal is
+a median over replicates and studies, each off-diagonal cell uses its own comparison's two rates, x_j is
+averaged over the window that estimator fitted, and the estimators' guards reject different curves. So the
+equilibrium, the solution of <code>A x = -r</code>, belongs to the estimator that produced it, and the
 package names which one that was.</p>
 
 <p><strong>In R, with the companion package.</strong> The same control sends the parameters straight into
@@ -1187,8 +1341,9 @@ hands over a plain matrix and a plain vector, with a helper that shapes them for
 <a href="https://bioconductor.org/packages/release/bioc/html/miaSim.html">miaSim</a>, whose
 <code>simulateGLV</code> solves dx/dt = x(b + Ax), the order this matrix is written in.</p>
 <p><strong>This route carries the same numbers as the zip</strong> (the payload is
-<code>grownet.glv/v2</code>, which grownet 0.5.0's R package reads, as it does the v1 and v0 of
-earlier versions): fitted coefficients, one matrix per abundance unit, with the rates and what
+<code>grownet.glv/v3</code>, whose rates say the dilution rate a steady-state rate is at; grownet
+0.6.0's R package reads it as it does the v2, v1 and v0 of earlier versions, and 0.5.0's reads it with a
+warning that it is newer): fitted coefficients, one matrix per abundance unit, with the rates and what
 each one is made of beside them, and every caveat as a field rather than as prose. So nothing there needs
 scaling, and <code>glv_scale()</code> warns when it is called on them and says why: their cells are
 already in the units of the diagonal they sit beside, and a fit whose cells outweigh the organisms' own
@@ -1217,10 +1372,11 @@ is replaced silently. <code>grownet_listen()</code> takes one parameter set and 
 again before each send, including after restarting {NAME}, whose new run has its own address and token.
 Sending while nothing is listening changes nothing in R; the page says so and shows the line that fetches
 the same parameters instead.</p>
-<p>The caveats travel as data, not as text to be read first: the object prints them every time,
-<code>glv_matrix()</code> warns and names the cells that hold +10 or -10 and takes
-<code>placeholders = "na"</code> or <code>"zero"</code> to convert them, and
+<p>The caveats travel as data, not as text to be read first: the object prints them every time, and
 <code>as_miasim()</code> stops when an organism has no growth rate, since a simulation cannot invent one.
+Parameters from grownet 0.2.0 and earlier could hold +10 or -10 for a pair with no ratio;
+<code>glv_matrix()</code> warns about those cells, names them, and takes
+<code>placeholders = "na"</code> or <code>"zero"</code> to convert them.
 <code>glv_readme()</code> prints grownet's own README, and <code>glv_write()</code> saves the three files
 the download holds. When a port cannot be opened, <code>grownet_glv(url)</code> reads the same parameters
 from the address the page shows under its gLV control.</p>
@@ -1270,9 +1426,10 @@ monocultures, pairs, larger communities and the full one all contribute.</p>
 <li><strong>What it reads.</strong> Continuous cultures known to be unperturbed, at the steady state the
 chemostat check reads (the mean over the last quarter of each vessel; a run in which an organism still
 changes by more than a tenth between the two halves of that quarter is not at a steady state, and is left
-out and named), one fit per study, medium, abundance
-unit and dilution rate (runs of two studies are never fitted together, as every derivation reads one study
-at a time), each organism read by one technique within it: where an organism is read one way in some
+out and named; a quarter of fewer than four points cannot be split in two, and that run is not judged), one fit per
+medium composition, abundance unit and dilution rate, across every study the
+search reads (runs of different studies in the same medium are fitted together, and an arc names every study
+it rests on), each organism read by one technique within it: where an organism is read one way in some
 runs and another way in others, the runs using its more common technique are kept and the others left out
 and named, and so is a run whose vessels read one organism two ways. A run whose description does not say
 it is unperturbed is left out and named, and so is a run with a member that could not be read. Runs that
@@ -1316,12 +1473,11 @@ those communities was read in a single vessel, the row has no spread, so its arc
 vessels of one run share its inoculum and its history, so a community read in one run has a spread from
 within that run only, narrower than the difference between runs would make it.</li>
 </ul>
-<p>mGrowthDB holds no design of this kind yet: its chemostat studies each run one community, which
-determines no row. The derivation is there for the data to come.</p>
 
 <h2 id="glv-walkthrough">The gLV example, step by step</h2>
-<p><strong>gLV example</strong> beside All fills both boxes and the one setting a package cannot be built
-without, and runs the search, so the route above has something concrete to run on. It is one search of
+<p><strong>gLV example</strong> beside Example fills both boxes and every setting a package needs, as
+Example fills its species, and Find interactions then runs it, so the route above has something concrete
+to run on. It is one search of
 one study, chosen by building the package of every study that yields one and scoring them: five give a
 package of two organisms or more, three of those settle with every organism above zero, and this one is
 the soundest of the three. Everything below is the generic route; only the numbers are this example's.</p>
@@ -1333,8 +1489,8 @@ out.</p>
 <ol>
 <li><strong>Press gLV example.</strong> The first box fills with
 <em>Bacteroides thetaiotaomicron</em> and <em>Roseburia intestinalis</em>, the second with
-<code>SMGDB00000002</code> so nothing else is read, Report growth rates goes on, and the search runs. On
-the command line the same run is
+<code>SMGDB00000002</code> so nothing else is read, and gLV mode goes on, Report growth rates among its
+settings. Then press <strong>Find interactions</strong>. On the command line the same run is
 <code>grownet derive --live --species "Bacteroides thetaiotaomicron" "Roseburia intestinalis"
 --conditions SMGDB00000002 --glv-mode --glv glv.zip</code>. The button presses gLV mode, so the
 command does too: without it the default derivation gives no coefficient and the run is refused.</li>
@@ -1365,7 +1521,7 @@ A &lt;- glv_matrix(glv)           # rows are affected, columns are the actor
 r &lt;- glv_rates(glv)
 A                              # B. thetaiotaomicron: -8.74e-10 on itself, -4.351e-10 from R. intestinalis
                                # R. intestinalis: -4.41e-10 from B. thetaiotaomicron, -9.571e-10 on itself
-solve(A, -r)                   # where it settles: 7.323e8 and 3.634e8 Cells/mL, both above zero
+solve(A, -r)                   # where it settles: 7.323e8 and 3.633e8 Cells/mL, both above zero
 
 args &lt;- as_miasim(glv)         # no scaling: these are coefficients, in 1/(time x abundance)
 tse &lt;- do.call(miaSim::simulateGLV,
@@ -1401,8 +1557,8 @@ give others; the report beside the download says what was read and when.</p>
 <h2 id="attributes">Arc and node attributes</h2>
 <p>Every downloaded network, JSON or GraphML, carries these for each arc (edge) and node. A network
 names the format it speaks in its <code>schema</code> field, <code>grownet.interaction_network/v5</code>,
-after <code>/v4</code> in 0.5.0, which a <code>/v5</code> file only adds <code>technique</code> and
-<code>merged_nodes</code> to, and
+after <code>/v4</code> in 0.5.0, to which a <code>/v5</code> file adds <code>technique</code> and
+<code>merged_nodes</code>, and the <code>evidence</code> value <code>steady_state</code>, and
 <code>/v3</code> in 0.3.0 and 0.4.0. It moved to <code>/v1</code> in 0.2.0 because
 <code>significance</code> changed meaning, from the corrected p-value to -log10 of it, and to
 <code>/v2</code>, <code>/v3</code> and then <code>/v4</code> because optional arc and node fields were
@@ -1418,7 +1574,7 @@ carries <code>meta.growth_rates</code>: the rule the rates follow, a rate per or
 many monoculture replicates it rests on, the studies behind it and each study's own median, and
 <code>without_a_rate</code>, the organisms that have none, with <code>why_without_a_rate</code> giving the
 reason where one is known: a genus whose strains' rates are in time units that are not converted, or an
-organism, or a genus of them, whose every study's rates were left out for their starting spread (#81).</p>
+organism, or a genus of them, whose every study's rates were left out for their starting spread.</p>
 <h3 id="arc-attributes">Arc attributes</h3>
 {edges}
 <h3 id="merged">What a merged arc carries</h3>
@@ -1470,8 +1626,8 @@ strain ids, which are not nodes of a genus network. A member that is the source 
 its genus node's {_name("merged_nodes")}; a member on no arc is named only there.</p>
 
 <h2 id="decisions">Why it works this way</h2>
-<p>The main choices behind the method, each settled on the issue named (in the
-<a href="{ISSUES}">issue tracker</a>).</p>
+<p>The main choices behind the method, each settled with the collaboration in the
+<a href="{ISSUES}">issue tracker</a>.</p>
 <ul class="decisions">{decisions}</ul>
 
 <h2 id="cli">The command line</h2>
@@ -1480,26 +1636,31 @@ its report, and the network sent to Cytoscape:</p>
 <pre>{_e(EXAMPLE_CLI)}</pre>
 <p>Without installing anything, <code>uvx --from git+{REPOSITORY} {COMMAND} ...</code> runs the same
 command. Other uses:</p>
-<pre>{COMMAND} derive SMGDB00000004 --live --format graphml --out study4.graphml
-{COMMAND} derive --live --species Blautia --conditions "Wilkins-Chalgren" --out wc.json
+<pre>{COMMAND} derive --live --all --out all.json
+{COMMAND} derive SMGDB00000004 --live --format graphml --out study4.graphml
+{COMMAND} derive --live --species Blautia --conditions "Wilkins-Chalgren" --all-partners --out wc.json
+{COMMAND} derive --live --conditions "Wilkins-Chalgren" --out wc_all.json
 {COMMAND} derive SMGDB00000004 --live --format matrix --out study4_matrix.csv
 {COMMAND} derive SMGDB00000004 --live --glv-mode --rates study4_rates.csv --glv study4_glv.zip
 {COMMAND} derive --live --species Bacteroides --all-partners --merge-genera --out bacteroides.json
 {COMMAND} derive --live --all --merge-arcs --merge-genera --out all_genera.json
 {COMMAND} gui
 {COMMAND} validate example.json</pre>
-<p>The first derives one whole study; the second searches a genus in one medium (the second box, from
-the command line); the third writes a study as the adjacency matrix; the fourth adds the growth rates and
-the gLV parameters (<a href="#glv">the matrix, the growth rates and gLV</a>); the fifth a genus, every
-species of it with every partner, one node per genus; the sixth all of mGrowthDB, as the All button does,
-merged across studies and then to genus; the seventh opens this page, and the last checks a file against
-the format. Every advanced setting has its flag (see the list above), and
+<p>The first is the All network, every study in mGrowthDB, as the page gives it with both boxes empty;
+the second derives one whole study; the third searches a genus in one medium (the second box, from the
+command line); the fourth every species in that medium, as the page does with the species box empty; the
+fifth writes a study as the adjacency matrix; the sixth adds the growth rates and the gLV parameters
+(<a href="#glv">the matrix, the growth rates and gLV</a>); the seventh a genus, every species of it with
+every partner, one node per genus; the eighth the All network merged across studies and then to genus;
+the ninth opens this page, and the last checks a file against the format. Every advanced setting has its
+flag (see the list above), and
 <code>{COMMAND} derive --help</code> lists them all. Besides those:</p>
 <ul>{cli_only}</ul>
 
 <h2 id="empty">No network came back</h2>
 <ol>
-<li>Look at the Species list at the top of the result. An entry under "Not used" gave nothing, and says why:
+<li>After a species search, look at the Species list at the top of the result. An entry under "Not used"
+gave nothing, and says why:
 see <a href="#qa">the first question</a>.</li>
 <li>"Studies searched: none" means no study in mGrowthDB holds those strains.</li>
 <li>Open "pair(s) the data did not support": each line says why a pair gave no edge.</li>
@@ -1508,14 +1669,15 @@ see <a href="#qa">the first question</a>.</li>
 <li>the study grows the species only in a community that is neither a two-member co-culture nor a
 drop-out design: grownet has no method for it yet;</li>
 <li>no monoculture was grown under the same conditions: nothing to compare with;</li>
-<li>the experiments are chemostats or serial dilutions: set the growth measure to max, which that mode
+<li>the experiments are chemostats or serial dilutions: set the growth property to max, which that mode
 supports, or tick "Include chemostat and serial dilution experiments" to use them with another measure;</li>
 <li>every edge is low quality: tick "Show low-quality edges";</li>
 <li>every edge is below the absence threshold: open that section of the result, or set k to 0;</li>
 <li>the partners are species you did not type: untick "Only interactions between the species
 entered";</li>
-<li>the second box is holding the search to a medium, an experiment or a study that these species were
-not grown in: empty it, or try a shorter word, since a medium is matched as text (the result says how
+<li>the second box is holding the search to a medium, an experiment or a study that the species were not
+grown in, or, with the species box empty, that holds no usable comparison: empty it, or try a shorter
+word, since a medium is matched as text (the result says how
 many studies it left out).</li>
 </ul></li>
 </ol>
@@ -1556,6 +1718,9 @@ def render_about() -> str:
         f"<h3>{_e(version)} <span class=\"muted\">{_e(date)}</span></h3><ul>"
         + "".join(f"<li>{_e(line)}</li>" for line in lines) + "</ul>"
         for version, date, lines in RELEASES)
+    if NEXT:
+        log = ("<h3>Next release <span class=\"muted\">in development</span></h3><ul>"
+               + "".join(f"<li>{_e(line)}</li>" for line in NEXT) + "</ul>" + log)
     return (f"<h2 class=\"page\">About {_e(NAME)}</h2><p>{_e(ABOUT)}</p>"
             f"<p>Source code, issues and license: <a href=\"{REPOSITORY}\">{REPOSITORY}</a></p>"
             f"<p>Version {_e(__version__)}.</p>"

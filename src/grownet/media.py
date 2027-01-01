@@ -11,7 +11,9 @@ sugar, a removed carbon source or a supplement usually lives only in the experim
 ("WC plus mucin beads", "RI_BH -Ac", "supplemented with 2g/L trehalose"). Matching on the medium name
 alone therefore puts different media together. Measured on the live database (2026-10-07, all 559
 experiments, with the alias table on, which is the only way the tool runs): the names alone give 13 media
-and this rule gives 57. Earlier comments here said 15 and 60, which came from a measurement taken before
+and this rule gives 57. Measured again on 2026-12-20, over the 1332 experiments the database now holds: 24
+by name, 197 by this rule, where before the carbon source was read (#355) it gave 178.
+Earlier comments here said 15 and 60, which came from a measurement taken before
 the alias table existed and before a stated amount of zero stopped counting as an addition; a count of
 mGrowthDB belongs in a comment with its date and nowhere a reader of a release can meet it.
 
@@ -47,8 +49,10 @@ from __future__ import annotations
 
 import re
 
-# words that follow an alteration but do not name the compound
-_TRAILING = re.compile(r"\b(?:beads?|added|supplied|for \d.*|as .*|in .*|at \d.*|mixed .*)$")
+# words that follow an alteration but do not name the compound. "with 3 replicates" ends the
+# descriptions of SMGDB00000022, SMGDB00000023 and SMGDB00000024, and a compound that runs to the end
+# of the sentence swallowed it.
+_TRAILING = re.compile(r"\b(?:beads?|added|supplied|for \d.*|as .*|in .*|at \d.*|mixed .*|with \d.*)$")
 _STOP = {"wc", "medium", "media", "broth", "the", "a", "an"}
 _COMPOUND = r"(?P<compound>[a-z0-9][a-z0-9 \-()/'.%µμ]*?)"
 # a compound ends at a sentence end (not a decimal point), a comma, or a word that starts what follows
@@ -56,20 +60,33 @@ _END = r"(?=\.(?!\d)|[;,]|\bfor\b|\bas\b|\bin\b|\bstarting\b|\busing\b|\bused\b|
 _UNIT = r"(?:mm|mmol|g/l|g l-1|mg/l|mg/ml|%|um|µm|μm)"
 _AMOUNT_TEXT = r"\d+(?:\.\d+)?\s*" + _UNIT + r"\s+(?:of\s+)?"
 _AMOUNT = r"(?P<amount>" + _AMOUNT_TEXT + ")"
+# A concentration's kind, between the amount and the compound: "0.1% (w/v) polymeric alginate"
+# (SMGDB00000023), "2% (w/v) lactose" (SMGDB00000024). Without this the compound cannot start, since it
+# may not begin with a bracket, and both studies read as the plain medium: study 23's polymeric and
+# digested alginate arms were one medium, and study 24's five carbon sources were one. Only these
+# spellings, so a parenthesis that carries a remark is still not read as the compound.
+_QUALIFIER = r"(?:\((?:w/v|v/v|w/w|v/w|wt/vol|vol/vol)\)\s*)?"
 
 ADDED = [
-    re.compile(r"\bplus\s+" + _AMOUNT + "?" + _COMPOUND + _END),
-    re.compile(r"\bsupplemented with\s+" + _AMOUNT + "?" + _COMPOUND + _END),
-    re.compile(r"\bwith (?:initial|added|additional)\s+" + _AMOUNT + "?" + _COMPOUND + _END),
-    re.compile(r"\b(?:and|with)\s+" + _AMOUNT + _COMPOUND + _END),
+    re.compile(r"\bplus\s+" + _AMOUNT + "?" + _QUALIFIER + _COMPOUND + _END),
+    re.compile(r"\bsupplemented with\s+" + _AMOUNT + "?" + _QUALIFIER + _COMPOUND + _END),
+    re.compile(r"\bwith (?:initial|added|additional)\s+" + _AMOUNT + "?" + _QUALIFIER + _COMPOUND + _END),
+    re.compile(r"\b(?:and|with)\s+" + _AMOUNT + _QUALIFIER + _COMPOUND + _END),
     re.compile(r"\benriched with\s+" + _COMPOUND + _END),
     re.compile(r"\bspiked with\s+" + _COMPOUND + _END),
     # "0.1mg/L pantothenate added in the culture" (SMGDB00000019)
-    re.compile(r"(?:^|[\s(])" + _AMOUNT + _COMPOUND + r"\s+(?:added|supplied)\b"),
+    re.compile(r"(?:^|[\s(])" + _AMOUNT + _QUALIFIER + _COMPOUND + r"\s+(?:added|supplied)\b"),
     # "WC + 10 mM acetate"
-    re.compile(r"\+\s*" + _AMOUNT + _COMPOUND + _END),
+    re.compile(r"\+\s*" + _AMOUNT + _QUALIFIER + _COMPOUND + _END),
     # "20 mM fructose instead of glucose": the fructose is added, the glucose taken away (below)
-    re.compile(r"(?:^|[\s(])" + _AMOUNT + _COMPOUND + r"\s+instead of\b"),
+    re.compile(r"(?:^|[\s(])" + _AMOUNT + _QUALIFIER + _COMPOUND + r"\s+instead of\b"),
+    # "carbon-free mZMB and cell-free supernatant of Bifidobacterium bifidum JCM 1254 grown on lactose
+    # (ratio 1:1)" (SMGDB00000024). A spent medium is what the donor left, so the organism that made it and
+    # the carbon source it was made on are both part of the medium's identity: two donors' supernatants are
+    # not one medium, and neither are one donor's supernatants of two sugars. Anchored on "supernatant of",
+    # never on "grown on" alone, which SMGDB00000014 uses for the organism and not for the medium
+    # ("At monoculture grown on a minimal medium with 0.1% linoleic acid").
+    re.compile(r"\b(?P<compound>supernatant of\s+[^.;]+?)" + _END),
 ]
 REMOVED = [
     re.compile(r"\bwithout (?:initial |added |additional )?" + _COMPOUND + r"(?=\bplus\b|" + _END[3:]),

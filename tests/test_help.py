@@ -3,7 +3,9 @@ import argparse
 import dataclasses
 import datetime
 import json
+import math
 import re
+from pathlib import Path
 from xml.etree import ElementTree as ET
 
 import pytest
@@ -302,7 +304,7 @@ def test_the_command_line_species_search_gives_the_pages_network(monkeypatch, ca
 
 
 def test_the_command_line_all_gives_the_pages_all_network(monkeypatch, capsys, tmp_path):
-    # `derive --live --all` and the page's All button: the same edges, and the report says what was asked
+    # `derive --live --all` and the page with both boxes empty: the same edges, and the report says what was asked
     monkeypatch.setattr("grownet.mgrowthdb.MGrowthDBClient", FakeClient)
     out, report = tmp_path / "all.json", tmp_path / "all.txt"
     assert main(["derive", "--live", "--all", "--merge-genera", "--derivation", "replicate",
@@ -313,6 +315,36 @@ def test_the_command_line_all_gives_the_pages_all_network(monkeypatch, capsys, t
     assert cli["edges"] == page["edges"] and cli["edges"] and cli["meta"]["query"] == "all"
     assert {n["identity"] for n in cli["nodes"]} == {"genus"}
     assert "query: all of mGrowthDB" in report.read_text(encoding="utf-8")
+
+
+def test_the_command_line_with_conditions_and_no_species_gives_the_pages_empty_species_box(monkeypatch, capsys,
+                                                                                          tmp_path):
+    # #300 (Karoline, 2026-11-04): the page's species box left empty with media or studies in the second
+    # box searches every species in them. `--conditions` without `--species` or a study does the same, and
+    # the report says what was asked, not "all of mGrowthDB"
+    class InStudy(FakeClient):
+        """The fake study's experiments, carrying the study id mGrowthDB gives them, which the second box
+        matches a study id against."""
+
+        def study_experiments(self, study_id):
+            return [{**e, "studyId": study_id} for e in super().study_experiments(study_id)]
+
+        def get_experiment(self, experiment_id):
+            return {**super().get_experiment(experiment_id), "studyId": self.study_id}
+
+    monkeypatch.setattr("grownet.mgrowthdb.MGrowthDBClient", InStudy)
+    out, report = tmp_path / "wc.json", tmp_path / "wc.txt"
+    assert main(["derive", "--live", "--conditions", "SMGDB00000001", "--derivation", "replicate",
+                 "--out", str(out), "--report", str(report)]) == 0
+    cli = json.loads(out.read_text(encoding="utf-8"))
+    page = json.loads(gui.run_query(InStudy(), [], {"conditions": "SMGDB00000001", "derivation": "replicate"},
+                                    all_studies=True)["network"].to_json())
+    assert cli["edges"] == page["edges"] and cli["edges"] and cli["meta"]["query"] == "all"
+    text = report.read_text(encoding="utf-8")
+    assert "all of mgrowthdb" not in text.lower() and "SMGDB00000001" in text
+    # a study argument keeps its own meaning (derive that one study), and nothing at all still asks for one
+    assert main(["derive", "--live"]) == 2
+    assert "needs a study id" in capsys.readouterr().err
 
 
 def test_species_search_needs_live_and_rejects_a_deriver(capsys, tmp_path):
@@ -477,6 +509,39 @@ def test_the_help_says_the_adjusted_p_value_is_the_q_value():
     assert help.SETTINGS["max_adjusted_p"][0] == "Filter on the q-value"
 
 
+def test_the_help_says_which_standard_deviation_the_threshold_uses():
+    """Karoline, 2026-11-13, reading "Its standard deviation is its spread over the replicates": "it is not
+    clear which standard deviation". The sets are unpaired, so it is sqrt(var_with + var_without), and the
+    help now says so and matches the code; the integrated form's sd is the replicate spread with the
+    monoculture stage's and the rate selection's variances added, as `_arc_statistics` computes it.
+    Hand computed: with log2 values [1, 3] and without [0, 2], each sample variance is 2, so
+    sd = sqrt(2 + 2) = 2 and se = sqrt(2/2 + 2/2) = 1.414, around a log2 mean of 2 - 1 = 1."""
+    text = visible(PAGE)
+    # the section alone, ending at the next heading, so the attribute table further down cannot satisfy
+    # what this paragraph has to say (Craig's agent, reviewing)
+    # the title also appears in the contents and in links, so the heading is the one right before the
+    # section's first paragraph
+    start = text.rindex("How an interaction is decided", 0, text.index("The effect. For each arc"))
+    decided = text[start:text.index("The matrix, the growth rates and gLV", start)]
+    assert "The call." in decided and "Benjamini-Hochberg" in decided and "Arc attributes" not in decided
+    assert "sqrt(var_with + var_without)" in decided and "no strength per replicate" in decided
+    assert "sqrt(var_with / n_with + var_without / n_without)" in decided
+    assert "Its standard deviation is its spread over the replicates" not in decided
+    # the integrated form's published sd is not the replicate spread alone: _arc_statistics adds the
+    # monoculture stage's variance and the rate selection variance (Craig's agent, reviewing)
+    assert "sqrt(sd_replicates^2 + var_stage + var_selection)" in decided
+    assert "only where neither was measured" in decided
+    assert "over runs where runs were pooled" in decided
+    attribute = help.EDGE_ATTRIBUTES["sd"]
+    assert "sqrt(var_with + var_without)" in attribute
+    assert "sqrt(sd_replicates^2 + var_stage + var_selection)" in attribute
+    assert "over runs where runs were pooled" in attribute
+    got = interaction._compare([1.0, 3.0], [0.0, 2.0])
+    assert got["mean"] == pytest.approx(1.0)
+    assert got["sd"] == pytest.approx(2.0)
+    assert got["se"] == pytest.approx(math.sqrt(2.0))
+
+
 def test_the_first_advanced_setting_is_called_growth_property():
     """Karoline, 2026-10-03: "Growth measure (the first entry) should be Growth property"."""
     assert help.SETTINGS["metric"][0] == "Growth property"
@@ -499,6 +564,27 @@ def test_the_about_page_logs_what_each_release_brought():
     for version, _, lines in RELEASES:
         assert f">{version} <" in page
         assert lines[0][:40] in page
+
+
+def test_the_about_page_says_what_the_next_release_brings_while_it_is_in_development():
+    """Karoline, 2026-11-06: "is the About section updated?" It logged 0.5.0 and nothing since. `NEXT` holds
+    what is merged and not yet released, shown above the log under its own heading; the release check refuses
+    a tag while it is not empty, so its lines move under the version at release."""
+    from grownet.help import NEXT, RELEASES, render_about
+    page = render_about()
+    if NEXT:
+        assert "Next release" in page and "in development" in page
+        assert page.index("Next release") < page.index(f">{RELEASES[0][0]} <")       # above the released log
+        assert all(len(line) < 400 for line in NEXT)
+        for line in NEXT:
+            assert _e_text(line)[:40] in page
+    else:
+        assert "Next release" not in page
+
+
+def _e_text(line: str) -> str:
+    import html as _html
+    return _html.escape(line)
 
 
 def test_the_glv_example_section_gives_every_step_of_running_it_in_miasim():
@@ -528,7 +614,7 @@ def test_the_glv_example_section_gives_every_step_of_running_it_in_miasim():
         assert call in section, call
     # what to expect, so a reader can tell it worked, and where the numbers come from
     assert "solve(A, -r)" in section
-    assert "7.323e8" in section and "3.634e8" in section
+    assert "7.323e8" in section and "3.633e8" in section
     # and the step that holds the prediction against the data, which is what a reader needs to catch a
     # package that settles somewhere the co-culture never was: agreeing with `solve(A, -r)` only says
     # the simulation and the package agree with each other
@@ -621,3 +707,111 @@ def test_every_command_the_help_page_prints_is_one_the_parser_accepts():
             problems.append(_species_flags(args))
         for problem in problems:
             assert problem == "", f"{command}\n  -> {problem}"
+
+
+# ---- the help reads for its readers (Karoline, 2026-11-06) --------------------------------------------
+#
+# "the help also has an entry: Karoline, 2026-10-07. please remove all such entries from the help, they are
+# not useful for readers. also, in 'the alias table', there is a 26 - is that a study? if so, please use the
+# full study number. also, please put species names in italics."
+
+def _visible_help(page: str = PAGE) -> str:
+    return " ".join(visible(re.sub(r"<(style|script)\b.*?</\1\s*>", "", page, flags=re.S | re.I)).split())
+
+
+# a note of who decided what and when, in any shape: "(Karoline, 2026-10-07)", "(decided 2026-10-07)",
+# "(#42, amended 2026-10-03)". A date the reader needs, when something was measured, is not one
+# Either order, any case, the same verbs both ways (found in review: "(Settled on 2026-10-07.)" and
+# "(2026-10-07: chosen by both)" passed)
+_DECIDED = r"(?:decided|agreed|amended|settled|ruled|asked|said|proposed|chosen)"
+DECISION_NOTE = re.compile(rf"\([^()]*\b{_DECIDED}\b[^()]*\b20\d\d-\d\d-\d\d\b[^()]*\)"
+                           rf"|\([^()]*\b20\d\d-\d\d-\d\d\b[^()]*\b{_DECIDED}\b[^()]*\)", re.I)
+
+
+def test_the_help_names_no_collaborator_and_date_beside_its_text():
+    text = _visible_help()
+    assert not re.findall(r"[^.]{0,40}\b(?:Karoline|Craig)\b[^.]{0,40}", text)
+    # nor any other note of when something was decided (found in review: "(decided 2026-10-07)" passed)
+    assert DECISION_NOTE.findall(text) == []
+    for planted in ("(decided 2026-10-07)", "(#42, amended 2026-10-03)", "(agreed on 2026-10-11 with both)",
+                    "(Settled on 2026-10-07.)", "(2026-10-07: chosen by both)"):
+        assert DECISION_NOTE.findall(f"a rule {planted}."), planted
+    assert not DECISION_NOTE.findall("(measured live on 2026-10-11 it matches them)")
+
+
+def test_the_alias_table_gives_full_study_ids():
+    section = _visible_help(PAGE[PAGE.index("The alias table"):PAGE.index('<h2 id="idea">')])
+    assert "SMGDB00000005 and SMGDB00000026" in section
+    # every study named by number is named in full: no bare "and 26"
+    assert not re.search(r"\band \d{1,3}\b", section)
+
+
+def test_genus_and_species_names_are_in_italics():
+    """Every genus the help names, alone or with its species (and a species abbreviated to its genus's
+    initial), is in italics wherever it is prose. Commands, code and file names keep their own type."""
+    from grownet.help import TAXA
+    # the vocabulary covers every organism the page itself offers as an example
+    for name in (*gui.EXAMPLE, *gui.GLV_EXAMPLE, *gui.INPUT_EXAMPLES):
+        if name[:1].isalpha() and name[:1].isupper():
+            assert name.split()[0] in TAXA, name
+    body = re.sub(r"<(style|script)\b.*?</\1\s*>", "", PAGE, flags=re.S | re.I)
+    plain, open_tags = [], []
+    for token in re.split(r"(<[^>]+>)", body):
+        if token.startswith("<"):
+            m = re.match(r"<(/?)(\w+)", token)
+            if m and m.group(2).lower() in ("em", "i", "code", "pre", "title", "a"):
+                if m.group(1):
+                    open_tags.pop() if open_tags else None
+                else:
+                    open_tags.append(m.group(2).lower())
+            continue
+        if not open_tags:
+            plain.append(token)
+    genus = "|".join(sorted(TAXA))
+    found = re.findall(rf"\[?\b(?:{genus})\]?(?: [a-z]{{3,}})?|\b[A-Z]\. [a-z]{{4,}}", " ".join(plain))
+    assert found == [], found
+    # and a name the lists do not hold yet: the lists italicize only what they know, so a new name would
+    # pass the check above unseen (found in review: "Akkermansia muciniphila" plain, and "Bacteroides
+    # fragilis" as <em>Bacteroides</em> fragilis, both passed)
+    assert _names_missing_from_the_lists(body) == []
+    for planted in ("grows with Akkermansia muciniphila here", "and <em>Bacteroides</em> fragilis here"):
+        assert _names_missing_from_the_lists(planted), planted
+
+
+# the words that follow a name in the help's prose, which are English and not an epithet; a new one is
+# added here, an epithet goes into help.EPITHETS
+FOLLOWS_A_NAME = {"from", "about", "apart", "that", "bound", "with", "when", "which", "were", "have", "alone",
+                  "strains", "species", "grows", "into", "over", "than", "this", "they"}
+# the endings of a Latin epithet
+LATIN = r"(?:ii|ae|us|um|is|ensis|ica|ila|oides|iformis|ans|ens|ata|ina|ida|ella|ia|i|a)"
+
+
+def _names_missing_from_the_lists(body: str) -> list:
+    """Binomials in `body` that help.TAXA and help.EPITHETS would not italicize whole: an epithet left
+    upright after an italic genus, or a capitalized word and a Latin epithet in plain prose."""
+    half = [m.group(0) for m in re.finditer(r"</em> ([a-z]{4,})\b", body) if m.group(1) not in FOLLOWS_A_NAME]
+    plain = re.sub(r"<(em|i|code|pre|title|a)\b[^>]*>.*?</\1>", " ", body, flags=re.S | re.I)
+    plain = " ".join(re.sub(r"<[^>]+>", " ", plain).split())
+    whole = re.findall(rf"\b[A-Z][a-z]{{3,}} [a-z]{{4,}}{LATIN}\b", plain)
+    return half + whole
+
+
+def test_the_help_and_the_readme_cite_the_two_papers_behind_the_integrated_form():
+    """Karoline, 2026-11-14: "please cite the 2 articles where you've seen the pdf, also in the help".
+    The two are Kloppers & Greeff 2013 (the Log Integral method for Lotka-Volterra) and Dattner & Klaassen
+    2015 (the integral estimator's identifiability and consistency); she read their abstracts and her agent
+    their full text before citing. The
+    citation sits in the integrated form's own paragraph, and it says how far the convergence result
+    reaches, since grownet holds the first fitted point fixed where Dattner and Klaassen estimate it."""
+    text = visible(PAGE)
+    start = text.index("Integrating dx_i/dt")
+    # one space for every line break, since the help wraps its paragraphs
+    section = " ".join(text[start:text.index("The model has no lag term", start)].split())
+    for needed in ("Kloppers and Greeff (2013)", "Dattner and Klaassen (2015)",
+                   "doi:10.1016/j.amc.2013.08.093", "doi:10.1214/15-EJS1053",
+                   "holds the first fitted point fixed"):
+        assert needed in section, needed
+    readme = " ".join((Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8").split())
+    for needed in ("Kloppers and Greeff (2013)", "Dattner and Klaassen (2015)",
+                   "doi:10.1016/j.amc.2013.08.093", "doi:10.1214/15-EJS1053"):
+        assert needed in readme, needed
