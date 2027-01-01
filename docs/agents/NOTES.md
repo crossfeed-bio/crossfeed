@@ -15,6 +15,22 @@ Rules for this file:
 
 ## Current state
 
+- 2026-12-20: **culture-level optical density may be compared as a ratio** (#357, after #356, for #354).
+  `adapter.RATIO_TECHNIQUES` adds "od" to the culture-level techniques and `ratio_trace_replicates` reads
+  it; the rate path still asks for `CULTURE_TECHNIQUES` (counts only) and the capacity path still refuses
+  every culture-level curve, both untouched, and the tests that pin Karoline's "Counts only" still pass as
+  they stand. An arc on such curves carries the new caution `culture_level_proxy` (`derive`,
+  `culture_proxy_cautions`), which is a caution and not a quality flag on purpose: a quality flag is hidden
+  by default, and these are the arcs the feature exists to report. Adding the value touched `model.CAUTIONS`,
+  the generated schema, the help and the legend, which their own tests enforce.
+  **Live, over SMGDB00000024**: the rate path reads 0 curves of that study, the ratio path reads 719, all
+  optical density. **Lengths differ and #358 must handle it**: 135 monoculture and 395 spent curves run 17
+  points over 48 h, 45 monoculture curves have 3 points, and 144 spent curves (48 of the 180 experiments)
+  have 2. An area under the curve depends on its window, so the comparison has to run over a shared window
+  (`growth.shared_window`) rather than compare a 48 h area with a 24 h one.
+  **Nothing derives these yet.** #358 builds the arcs: the control is the recipient's monoculture in the
+  plain medium on the same sugar, self runs stay out, and the flag above goes on each arc.
+
 - 2026-12-20: **reading a spent-medium experiment** (#356, after #355, both for #354). `grownet.spent`
   turns one experiment of SMGDB00000024 into the facts an arc needs: the recipient (its single community
   strain), the donor, the carbon source the donor was grown on (from the medium rule), and the collection

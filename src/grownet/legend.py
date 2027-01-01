@@ -75,6 +75,9 @@ NOTES = [
                               "so nothing there measures how much its fitted rate moves with the "
                               "condition, and the one assumption the design cannot test is unchecked "
                               "rather than checked. "
+                              "culture level proxy: both sides were measured as the whole culture's "
+                              "optical density, a proxy for how much grew and not a count of it, compared "
+                              "as a ratio of the same proxy on both sides. "
                               "The edge keeps its status and is drawn."),
     ("Not drawn by default", "the quality flags strains_pooled, removed_member_detected and non_batch. The "
                              "comparison itself is in doubt, so such an edge is never read as an absence of "

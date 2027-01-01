@@ -4,11 +4,17 @@ Karoline: "yes to #140 with option 1" (2026-10-07), "Counts only" (2026-10-12), 
 b)" (2026-10-12): a monoculture measured only as a whole culture gives its rate and lag from a plate count
 or flow cytometry, never from optical density and never a capacity; and a rate is not pooled across
 measured starting densities more than 10 times apart.
+
+The last tests here are the one opening of that rule, for the spent-medium comparison (#357). Karoline,
+2026-12-20: "allow culture-level OD for this comparison only, only for the area-under-the-curve or maximum
+metric, never for a growth rate or a carrying capacity, and flag each such arc so a reader sees the proxy".
+So optical density is readable through `ratio_trace_replicates` and through nothing else, and the rate and
+capacity paths above are unchanged, which is what `_exp` with od-only replicates checks on both sides.
 """
 import math
 
 from grownet import derive
-from grownet.adapter import culture_trace_replicates
+from grownet.adapter import culture_trace_replicates, ratio_trace_replicates
 from grownet.rates import RateUnavailable, baranyi_fit
 
 STRAIN = "Escherichia coli LF82"
@@ -274,3 +280,64 @@ def test_the_technique_setting_chooses_among_the_culture_level_counts_and_never_
     with only_technique("od"):
         reps, skipped = culture_trace_replicates(client, _exp(["r1", "r3"]), STRAIN)
     assert reps == [] and all(why.endswith("measured by od, the Technique setting") for _, why in skipped)
+
+
+# ---- the one opening of the rule, for a ratio of the same proxy (#357) ----------------------------
+
+def test_optical_density_is_read_for_a_ratio_and_still_not_for_a_rate():
+    """One monoculture, measured only as the whole culture's optical density, read twice. The rate path
+    gives nothing and names what it looked for; the ratio path gives the curve, and the curve says it is a
+    culture-level optical density so that whatever compares it can tell."""
+    client = CultureClient({"r1": ["od"], "r2": ["od", "ph"]})
+    experiment = _exp(["r1", "r2"])
+    for_rate, refused = culture_trace_replicates(client, experiment, STRAIN)
+    assert for_rate == []
+    assert dict(refused)["mono: r1"] == ("no per-strain series and no single culture-level count (plates "
+                                         "or flow cytometry) to take a growth rate from")
+    for_ratio, skipped = ratio_trace_replicates(client, experiment, STRAIN)
+    assert [(r.name, r.curve(STRAIN).technique) for r in for_ratio] == \
+        [("r1", "culture-level od"), ("r2", "culture-level od")]
+    assert skipped == []
+
+
+def test_a_monoculture_measured_only_by_optical_density_gives_no_rate_and_no_capacity(monkeypatch):
+    """The same experiment through the rates: no value, no capacity, and a reason a reader can act on.
+    Deleting "od" from RATIO_TECHNIQUES would not affect this; adding it to CULTURE_TECHNIQUES would, which
+    is the guard this pins."""
+    client = CultureClient({"r1": ["od"], "r2": ["od"], "r3": ["od"]})
+    monkeypatch.setattr(derive, "replicates_for_experiment", lambda *a, **k: ([], []))
+    found, skipped = derive.monoculture_rates(client, [_exp(["r1", "r2", "r3"])], identities={})
+    assert found == {}, "no rate, so no organism with a rate and nothing to carry a capacity"
+    assert len(skipped) == 3 and all("no single culture-level count" in why for _, why in skipped)
+    assert derive.merge_rates([("S9", found)]) == {}
+
+
+def test_the_curve_a_ratio_reads_serves_the_area_under_the_curve_and_the_maximum():
+    """What the comparison takes from such a curve, hand computed on three points of optical density:
+    0.1, 0.2 and 0.4 one hour apart give an area of (0.1+0.2)/2 + (0.2+0.4)/2 = 0.45 by the trapezoid rule,
+    and a maximum of 0.4. Both are ratios of the same proxy once divided by the control's, which is the
+    only use Karoline opened optical density for."""
+    from grownet.growth import GrowthCurve, curve_features
+    curve = GrowthCurve(STRAIN, (0.0, 1.0, 2.0), (0.1, 0.2, 0.4), "h", "OD600", "culture-level od")
+    features = curve_features(curve)
+    assert abs(features["auc"] - 0.45) < 1e-12
+    assert features["max"] == 0.4
+
+
+def test_an_arc_on_such_a_curve_says_it_rests_on_a_proxy():
+    """Karoline's last clause: "flag each such arc so a reader sees the proxy". A culture-level count is a
+    count of the one strain in the vessel and carries no caution; optical density is a proxy for it. The
+    caution is read from the curves themselves, so a curve cannot be compared without carrying its mark."""
+    from grownet.growth import GrowthCurve
+    from grownet.model import CAUTIONS
+
+    def curve(technique):
+        return GrowthCurve(STRAIN, (0.0, 1.0), (0.1, 0.2), "h", "OD600", technique)
+
+    assert derive.culture_proxy_cautions([curve("culture-level od")]) == ["culture_level_proxy"]
+    assert derive.culture_proxy_cautions([curve("culture-level od"), curve("qpcr")]) == \
+        ["culture_level_proxy"]
+    assert derive.culture_proxy_cautions([curve("culture-level fc"), curve("qpcr")]) == []
+    assert derive.culture_proxy_cautions([curve("qpcr"), None]) == []
+    # a value a reader can meet is a value the format, the help and the legend name (their own tests)
+    assert derive.CULTURE_LEVEL_PROXY in CAUTIONS

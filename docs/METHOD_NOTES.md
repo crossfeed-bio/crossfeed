@@ -404,6 +404,27 @@ from 2 media to 20: five carbon sources and fifteen supernatants, three donors o
 the published All network moves, because the two studies this changes contribute no arcs today: derived
 live before and after, both give 35 nodes and 314 arcs, with no arc gained, lost or changed in any field.
 
+**Culture-level optical density, for a ratio only** (2026-12-20, #357, for #354). `CULTURE_TECHNIQUES` is
+plate counts and flow cytometry, never optical density (Karoline, 2026-10-07 and 2026-10-14), and the
+reason stands: a rate is invariant to a proxy's scale but not to its linearity, and OD saturates. The
+spent-medium comparison is a ratio of one proxy measured the same way on both sides, where the scale
+cancels, so Karoline opened exactly that case on 2026-12-20: "allow culture-level OD for this comparison
+only, only for the area-under-the-curve or maximum metric, never for a growth rate or a carrying capacity,
+and flag each such arc so a reader sees the proxy", and on whether the ratio says anything: "yes, in this
+particular case, an OD ratio is informative".
+
+So `adapter.RATIO_TECHNIQUES` adds optical density and `ratio_trace_replicates` reads it; the rate path
+asks for `CULTURE_TECHNIQUES` alone and the capacity path refuses any culture-level curve, both unchanged.
+An arc built on such curves carries the caution `culture_level_proxy`. It is a caution and not a quality
+flag because a quality flag is hidden by default, and these are the arcs the feature exists to report.
+
+Measured live on 2026-12-20 over SMGDB00000024: the rate path reads 0 replicate curves of that study and
+the ratio path reads 719, every one of them optical density. Their lengths differ, which the comparison has
+to handle: 135 monoculture curves and 395 spent-medium curves run 17 points over 48 h, while 45 monoculture
+curves have 3 points and 144 spent-medium curves (48 experiments) have 2. An area under the curve depends
+on the window, so a comparison of these must run over a shared window, and the pairs whose window is too
+short for anything will drop out.
+
 ## 9. Drop-out (leave-one-out) communities
 
 Deletion designs grow a community with one member removed and read the effect on the rest. They carry

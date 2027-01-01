@@ -157,6 +157,12 @@ def _alternatives_note(client, bioreplicate: dict, species: str, own_id, single_
     return "no other measurement of this strain in this replicate"
 
 
+def _or_list(techniques) -> str:
+    """"plates or flow cytometry", "plates, flow cytometry or optical density"."""
+    words = [CULTURE_WORDS.get(t, t) for t in techniques]
+    return " or ".join([", ".join(words[:-1]), words[-1]] if len(words) > 1 else words)
+
+
 def _abundance_unit(context: dict) -> str:
     return (context.get("techniqueUnits") or context.get("techniqueOriginalUnits")
             or context.get("techniqueType") or "")
@@ -170,9 +176,25 @@ def _abundance_unit(context: dict) -> str:
 # published medians, and OD first readings near 0.001 tripped the starting-density rule on noise. pH and
 # metabolites measure the medium, not the culture's size.
 CULTURE_TECHNIQUES = ("plates", "fc")
+# What a RATIO of one proxy, measured the same way on both sides, may come from: the counts above and
+# optical density. Karoline opened this on 2026-12-20, for the spent-medium comparison and nothing else:
+# "allow culture-level OD for this comparison only, only for the area-under-the-curve or maximum metric,
+# never for a growth rate or a carrying capacity, and flag each such arc so a reader sees the proxy", and
+# on whether an OD ratio says anything: "yes, in this particular case, an OD ratio is informative".
+# The reason OD is excluded above is untouched by this: a rate depends on the proxy's linearity and OD
+# saturates, and a plateau is read exactly where a culture-level proxy is least likely to be proportional
+# to cell number. A ratio of the same proxy on both sides is a different quantity: the recipient grown in a
+# spent medium against the same organism grown in the plain one, both read as optical density in the same
+# vessel, so the proxy's scale cancels. It is a proxy either way, which is why every arc built on one says
+# so (`derive.CULTURE_LEVEL_PROXY`).
+RATIO_TECHNIQUES = CULTURE_TECHNIQUES + ("od",)
+# how each is named where a reader meets it
+CULTURE_WORDS = {"plates": "plates", "fc": "flow cytometry", "od": "optical density"}
 
 
-def culture_trace_replicates(client, experiment: dict, species: str, technique: str | None = None) -> tuple:
+def culture_trace_replicates(client, experiment: dict, species: str, technique: str | None = None,
+                             techniques: tuple = CULTURE_TECHNIQUES,
+                             purpose: str = "to take a growth rate from") -> tuple:
     """(replicates, skipped) for a MONOCULTURE whose bioreplicates carry no per-strain series: the strain's
     curve taken from a culture-level trace, by `CULTURE_TECHNIQUES` order (#140).
 
@@ -185,7 +207,7 @@ def culture_trace_replicates(client, experiment: dict, species: str, technique: 
     decides which culture-level counts exist, so OD is never one (Karoline, 2026-10-14, #292).
     """
     technique = technique if technique is not None else TECHNIQUE.get()
-    allowed = tuple(t for t in CULTURE_TECHNIQUES if technique in (None, "", t))
+    allowed = tuple(t for t in techniques if technique in (None, "", t))
     replicates, skipped = [], []
     label = experiment.get("name") or experiment.get("id") or "experiment"
     for stub in experiment.get("bioreplicates", []):
@@ -203,8 +225,10 @@ def culture_trace_replicates(client, experiment: dict, species: str, technique: 
                 by_technique.setdefault(context.get("techniqueType") or "", []).append(context)
         chosen = next((t for t in allowed if len(by_technique.get(t, ())) == 1), None)
         if chosen is None:
-            skipped.append((f"{label}: {name}", "no per-strain series and no single culture-level count (plates or "
-                                                 "flow cytometry) to take a growth rate from"
+            kind = "count" if "od" not in allowed else "series"
+            skipped.append((f"{label}: {name}",
+                            f"no per-strain series and no single culture-level {kind} "
+                            f"({_or_list(allowed)}) {purpose}"
                             + (f" measured by {technique}, the Technique setting" if technique else "")))
             continue
         context = by_technique[chosen][0]
@@ -227,6 +251,20 @@ def culture_trace_replicates(client, experiment: dict, species: str, technique: 
             continue
         replicates.append(Replicate([curve], name, {}))
     return replicates, skipped
+
+
+def ratio_trace_replicates(client, experiment: dict, species: str, technique: str | None = None) -> tuple:
+    """(replicates, skipped) for a single-strain culture whose curve is compared as a RATIO, which may be
+    read from optical density where the rate path may not (Karoline, 2026-12-20; `RATIO_TECHNIQUES`).
+
+    Same reading as `culture_trace_replicates`, one technique wider. Whoever compares these curves must
+    compare like with like, the same proxy on both sides, and must take no growth rate and no carrying
+    capacity from them: the curve's `technique` says "culture-level <technique>" so that it can tell, the
+    capacity path refuses a culture-level curve already, and the rate path never sees optical density
+    because it asks for `CULTURE_TECHNIQUES` alone.
+    """
+    return culture_trace_replicates(client, experiment, species, technique, RATIO_TECHNIQUES,
+                                    "to compare as a ratio")
 
 
 def replicates_for_experiment(client, experiment: dict, spike_factor: float = SPIKE_FACTOR,
